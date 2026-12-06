@@ -100,7 +100,7 @@ Text still syncs instantly, with no prompt. Everything else works by **copy on o
 - **Confirm first:** on Android, nothing is fetched until you choose, and a paste asks once more what's coming and from where. **A** accepts, **B** declines.
 - **Copied and pasted on the same device:** normal pasting, as many times as you like. DropRelay doesn't touch it.
 - **Copied on the other device:** one paste on Android, then it's done. On the Mac, as above.
-- **Send, Share and drag and drop**, for apps that can't paste files: **Send…** in the Mac panel (or drop files on it), **Send** on Android, and **Share › Send to Mac**. The other device is asked before anything is received, and the files go to Downloads (Android: Downloads › DropRelay).
+- **Send, Share and drag and drop**, for apps that can't paste files: **Send…** in the Mac panel (or drop files on it), **Send** on Android, and **Share › Send to Mac**. The other device is asked before anything is received, and the files go to Downloads.
 - **Folders and apps** travel as a zip and are opened out on the Mac. On Android they arrive as a `.zip`.
 - **Checked:** each file carries a SHA-256, so a damaged copy is refused. Transfers are encrypted like everything else.
 

@@ -237,7 +237,7 @@ private fun Options(s: UiState, vm: MainViewModel) {
     }
     Option("Save files in") {
         Choice(
-            s.relay.saveFolder?.let { Uri.parse(it).lastPathSegment?.substringAfter(':') }?.ifEmpty { null } ?: "Downloads › DropRelay",
+            s.relay.saveFolder?.let { Uri.parse(it).lastPathSegment?.substringAfter(':') }?.ifEmpty { null } ?: "Downloads",
             s.relay.saveFolder != null, Modifier.weight(1f), DroidGreen,
         ) { pickFolder.launch(null) }
         if (s.relay.saveFolder != null) Choice("Reset", false) { Relay.setSaveFolder(null) }
