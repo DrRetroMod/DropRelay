@@ -71,7 +71,11 @@ Copies from Apple devices always arrive on their own. Going the other way, Andro
 - The **Send clipboard** Quick Settings tile (add it from **Options**)
 - **Share › Send to Mac**, or **Send to Mac** in the menu over selected text
 
-To have copies go automatically, choose **Options › Send copies › Automatically** and grant two permissions once, from a computer with ADB:
+To have copies go automatically, choose **Options › Send copies › Automatically**. It needs two permissions, granted once.
+
+**On an AYN Thor** there's nothing more to do than press **Set up on this Thor** on that screen: DropRelay grants both to itself through the Thor's own root service (the one behind Settings › Thor › Run script as root), then restarts. It needs the Thor's **Force SELinux** setting off, which is how it ships. It only ever grants DropRelay's own permissions, and works alongside other apps that use the same service, such as Thor Wayfinder, whose notes on the service showed the way.
+
+**On other devices**, grant them from a computer with ADB:
 
 ```bash
 adb shell pm grant app.droprelay android.permission.READ_LOGS
