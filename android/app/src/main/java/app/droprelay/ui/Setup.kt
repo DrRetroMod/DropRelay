@@ -233,7 +233,9 @@ private fun Options(s: UiState, vm: MainViewModel) {
     var readAgain by remember { mutableStateOf(0) }
     LaunchedEffect(readAgain) {
         bottom = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            app.droprelay.ThorRoot.readBottomScreen(context) { app.droprelay.ThorRoot.bottomDisplay(context) }?.toString()
+            app.droprelay.ThorRoot.readBottomScreen(context) { app.droprelay.ThorRoot.bottomDisplay(context) }?.let {
+                "$it\nScreens: ${app.droprelay.OtherScreen.describe(context)}\n${app.droprelay.OtherScreen.drawn ?: "Not drawn on the other screen yet"}"
+            }
         }
     }
     bottom?.let { reading ->
@@ -242,7 +244,7 @@ private fun Options(s: UiState, vm: MainViewModel) {
                 if (!waking) { waking = true; app.droprelay.ThorRoot.wakeBottomScreenAndSay(context, force = true) { waking = false; readAgain++ } }
             }
         }
-        Option("") { Label(reading, Modifier.weight(1f), Muted, size = 12, lines = 3) }
+        Option("") { Label(reading, Modifier.weight(1f), Muted, size = 12, lines = 10) }
     }
     Themes()
     val pickFolder = rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()) { uri ->

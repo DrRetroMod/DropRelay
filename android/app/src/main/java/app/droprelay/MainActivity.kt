@@ -121,7 +121,8 @@ class MainActivity : ComponentActivity() {
         if (!started) return
         val here = display?.displayId ?: Display.DEFAULT_DISPLAY
         // As CoverRelay does it, which is known to work on the Thor.
-        val available = displays.displays.firstOrNull { it.displayId != here && it.state != Display.STATE_OFF }
+        // The real other screen, not a virtual display another app made (see OtherScreen).
+        val available = OtherScreen.other(this, here)?.takeIf { it.state != Display.STATE_OFF }
         val other = available.takeIf { vm.state.value.useSecond }
         if (second?.display?.displayId != other?.displayId) {
             second?.dismiss()
@@ -129,7 +130,13 @@ class MainActivity : ComponentActivity() {
             if (second != null && other == null && available != null) {
                 startActivity(Intent(this, javaClass), ActivityOptions.makeBasic().setLaunchDisplayId(here).toBundle())
             }
-            second = other?.let { runCatching { SecondScreen(it).apply { show() } }.getOrNull() }
+            second = other?.let { d ->
+                runCatching { SecondScreen(d).apply { show() } }
+                    .onSuccess { OtherScreen.drawn = "DropRelay is drawing on ${d.displayId}" }
+                    .onFailure { OtherScreen.drawn = "DropRelay couldn't draw on ${d.displayId}: ${it.javaClass.simpleName}" }
+                    .getOrNull()
+            }
+            if (other == null) OtherScreen.drawn = if (available == null) "No other screen to draw on" else "Not drawing on the other screen (One screen chosen)"
         }
         // This screen stays on too while both are in use, so neither goes dark under the other.
         if (second != null) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
