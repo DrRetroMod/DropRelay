@@ -77,18 +77,38 @@ object ThorRoot {
     // only the system (or the root service) can change it.
     private const val SCREEN_MODE = "dual_screen_display_mode"
 
-    /** Whether AYN's own setting has the bottom screen turned off. False on other devices. */
-    fun bottomScreenOff(context: Context): Boolean = runCatching {
-        android.provider.Settings.System.getString(context.contentResolver, SCREEN_MODE)?.trim() == "1"
-    }.getOrDefault(false)
+    /** AYN's screen mode, read directly or else through the service. Null if it can't be read (or this isn't a Thor). */
+    private fun screenMode(context: Context): Int? =
+        runCatching { android.provider.Settings.System.getString(context.contentResolver, SCREEN_MODE) }.getOrNull()?.trim()?.toIntOrNull()
+            ?: run("settings get system $SCREEN_MODE")?.trim()?.toIntOrNull()
 
-    /** Turns the bottom screen back on, if AYN's setting has it off. Returns whether it's on now. Blocks. */
-    fun bottomScreenOn(context: Context): Boolean = runCatching {
-        if (!bottomScreenOff(context)) return true
-        run("settings put system $SCREEN_MODE 0")
-        Thread.sleep(300)
-        !bottomScreenOff(context)
-    }.getOrDefault(false)
+    /**
+     * Turns the bottom screen on, [bottom] being its display, whichever way it went dark: AYN's "bottom screen off"
+     * (the mode), or the screen's own timeout (the display asleep while the mode says both are on). Returns null once
+     * it's on, or what was found if it couldn't be, to show. Also null if this isn't a Thor. Blocks.
+     */
+    fun wakeBottomScreen(context: Context, bottom: () -> android.view.Display?): String? = runCatching {
+        if (!available()) return null
+        fun lit() = bottom()?.state.let { it != null && it != android.view.Display.STATE_OFF }
+        fun settle(ms: Long): Boolean { val until = System.currentTimeMillis() + ms; while (System.currentTimeMillis() < until) { if (lit() && screenMode(context) != 1) return true; Thread.sleep(150) }; return false }
+        // AYN's own "bottom screen off". A write can be lost while another app is using the service: tried twice.
+        for (attempt in 1..2) {
+            if (screenMode(context) != 1) break
+            run("settings put system $SCREEN_MODE 0")
+            if (settle(1_500)) return null
+        }
+        if (screenMode(context) == 1) return "The Thor's bottom screen is turned off in its settings, and the root service didn't turn it back on. Check that Force SELinux is off."
+        val display = bottom() ?: return "The Thor didn't report a bottom screen to turn on."
+        if (lit()) return null
+        // Asleep on its own timeout. A wake key sent to that screen, and if that doesn't do it, AYN's mode switched off
+        // and back on, which powers the screen up.
+        run("input -d ${display.displayId} keyevent KEYCODE_WAKEUP")
+        if (settle(1_000)) return null
+        run("settings put system $SCREEN_MODE 1; sleep 1; settings put system $SCREEN_MODE 0")
+        if (settle(2_500)) return null
+        if (screenMode(context) == 1) run("settings put system $SCREEN_MODE 0")
+        "Couldn't turn the Thor's bottom screen on (screen mode ${screenMode(context) ?: "unknown"}, screen ${when (display.state) { android.view.Display.STATE_OFF -> "off"; android.view.Display.STATE_ON -> "on"; android.view.Display.STATE_DOZE, android.view.Display.STATE_DOZE_SUSPEND -> "dozing"; else -> "state ${display.state}" }}). Tap it to wake it."
+    }.getOrElse { Log.w(TAG, "bottom screen: ${it.javaClass.simpleName}"); null }
 
     // MARK: Noticing copies
 
