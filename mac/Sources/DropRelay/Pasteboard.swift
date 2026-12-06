@@ -18,6 +18,7 @@ final class PasteboardWatcher {
     /// Anything new on the clipboard that this app didn't put there.
     var onForeign: (() -> Void)?
     private var ours = -1
+    private var writing = false
 
     /// Password managers mark what they copy with these (see nspasteboard.org). It's never sent.
     private static let private_ = Set([
@@ -36,10 +37,13 @@ final class PasteboardWatcher {
     }
 
     private func check() {
+        guard !writing else { return }
         let count = board.changeCount
         guard count != last else { return }
         last = count
-        onForeign?()
+        // Files on DropRelay's own mount are what it put there (or what its helper wrote), not someone else's copy.
+        let mine = (board.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL]) ?? []
+        if mine.isEmpty || !mine.allSatisfy({ $0.path.contains("/DropRelay/mount/") }) { onForeign?() }
         let types = Set(board.types?.map(\.rawValue) ?? [])
         guard types.isDisjoint(with: Self.private_) else { return }
         // Files first: Finder puts the file's name on the clipboard as text too, and that isn't a copy of text.
@@ -61,13 +65,50 @@ final class PasteboardWatcher {
         return rep.representation(using: .png, properties: [:])
     }
 
-    /// Puts fetched files on the clipboard as ordinary files, which Finder and other apps paste.
+    /// Puts files on the clipboard, as ordinary files that Finder and other apps paste. Written by the small `dropclip`
+    /// program inside the app (Tools/dropclip.swift): files on the paste-triggered mount only show up when a separate
+    /// program writes them. Falls back to writing here.
     func writeFiles(_ urls: [URL]) {
-        board.clearContents()
-        board.writeObjects(urls as [NSURL])
+        // Waiting for the helper keeps the run loop going; the watcher must not take its write for someone else's copy.
+        writing = true
+        defer { writing = false }
+        let outside = Self.installedHelper
+        let helper = FileManager.default.isExecutableFile(atPath: outside.path) ? outside : Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/dropclip")
+        let process = Process()
+        process.executableURL = helper
+        process.arguments = urls.map(\.path)
+        if (try? process.run()) != nil { process.waitUntilExit() }
+        if process.terminationStatus != 0 {
+            board.clearContents()
+            board.writeObjects(urls as [NSURL])
+        }
         last = board.changeCount
         ours = last
     }
+
+    /// The helper that writes files to the clipboard. Run from inside the app, or as a two-architecture build, the files it
+    /// writes from the paste-triggered mount aren't seen by other apps; a one-architecture copy outside the app is. So this
+    /// makes that copy, once per version, for the Mac it's running on.
+    static let installedHelper: URL = {
+        let dir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/DropRelay")
+        let copy = dir.appendingPathComponent("dropclip")
+        let source = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/dropclip")
+        let version = (Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "0")
+        let stamp = dir.appendingPathComponent("dropclip.version")
+        if FileManager.default.isExecutableFile(atPath: copy.path), (try? String(contentsOf: stamp, encoding: .utf8)) == version { return copy }
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try? FileManager.default.removeItem(at: copy)
+        #if arch(arm64)
+        let arch = "arm64"
+        #else
+        let arch = "x86_64"
+        #endif
+        if (try? Transfers.run("/usr/bin/lipo", [source.path, "-thin", arch, "-output", copy.path])) != nil,
+           (try? Transfers.run("/usr/bin/codesign", ["--force", "--sign", "-", copy.path])) != nil {
+            try? version.write(to: stamp, atomically: true, encoding: .utf8)
+        }
+        return copy
+    }()
 
     /// Takes them back off, if they're still what's there.
     func clearOurs() {

@@ -13,6 +13,12 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 lipo -create .build/arm64-apple-macosx/release/DropRelay .build-x86/x86_64-apple-macosx/release/DropRelay -output "$APP/Contents/MacOS/DropRelay"
 cp Resources/Info.plist "$APP/Contents/"
 
+# The small helper that puts files on the clipboard (Tools/dropclip.swift), one build for each kind of Mac.
+mkdir -p "$APP/Contents/Helpers" build/clip
+swiftc -O -target arm64-apple-macos14.0 Tools/dropclip.swift -o build/clip/dropclip-arm64
+swiftc -O -target x86_64-apple-macos14.0 Tools/dropclip.swift -o build/clip/dropclip-x86
+lipo -create build/clip/dropclip-arm64 build/clip/dropclip-x86 -output "$APP/Contents/Helpers/dropclip"
+
 swift Tools/make-icon.swift build/AppIcon.iconset
 iconutil -c icns build/AppIcon.iconset -o "$APP/Contents/Resources/AppIcon.icns"
 
@@ -21,8 +27,11 @@ iconutil -c icns build/AppIcon.iconset -o "$APP/Contents/Resources/AppIcon.icns"
 # notarized by Apple and stapled, so it opens without any warning. Without them it's signed for this Mac only.
 SIGN_ID="${DROPRELAY_SIGN_ID:--}"
 if [ "$SIGN_ID" = "-" ]; then
+  # No hardened runtime on the helper: with it, files on the mount never show up on the clipboard for other apps.
+  codesign --force --sign - "$APP/Contents/Helpers/dropclip"
   codesign --force --sign - --options runtime "$APP"
 else
+  codesign --force --sign "$SIGN_ID" --options runtime --timestamp "$APP/Contents/Helpers/dropclip"
   codesign --force --sign "$SIGN_ID" --options runtime --timestamp "$APP"
 fi
 codesign --verify --strict "$APP"

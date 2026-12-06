@@ -52,6 +52,7 @@ final class Relay: ObservableObject {
     /// A line about a file transfer that's happening or just ended.
     @Published private(set) var activity: String?
     private let transfers = Transfers()
+    private lazy var dav = Dav(transfers: transfers)
     /// The last thing this Mac offered by copy, withdrawn when something else is copied.
     private var offered: String?
     private let keys = Keyring()
@@ -73,6 +74,10 @@ final class Relay: ObservableObject {
         watcher.onForeign = { [weak self] in self?.shelf = nil }
         transfers.send = { [weak self] wire, id in DispatchQueue.main.async { self?.sendToConnection(wire, id) } }
         watcher.start()
+        // The paste-triggered receive (Dav.swift). Turn it off with: defaults write app.droprelay.mac davPaste -bool false
+        // Without it, or if its mount can't be made, files are fetched when the offer is accepted.
+        if UserDefaults.standard.object(forKey: "davPaste") as? Bool ?? true { DispatchQueue.global().async { [weak self] in self?.dav.start() } }
+        NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: nil) { [weak self] _ in self?.dav.stop() }
         listen()
         if useBluetooth { startBluetooth() }
         // Routers drop idle connections, often after a few minutes. Every 30 seconds is enough, and costs little.
@@ -252,6 +257,19 @@ final class Relay: ObservableObject {
                 }
             }
             receive(items, batch: id, from: peer.id, into: folder, quiet: favourite != nil)
+        } else if dav.ready && !items.contains(where: \.dir) {
+            // Nothing is fetched, or even asked, until something pastes it.
+            let batch = RemoteBatch(id: id, from: from, peer: peer.id, items: items)
+            batch.onConsumed = { [weak self, weak batch] in
+                guard let self, self.shelf === batch else { return }
+                self.shelf = nil
+                self.watcher.clearOurs()
+            }
+            batch.problem = { [weak self] text in DispatchQueue.main.async { self?.note(text) } }
+            batch.onDiscard = { [weak self] in self?.dav.remove(id) }
+            dav.add(batch)
+            shelf = batch
+            watcher.writeFiles(items.map { dav.url(batch, $0) })
         } else {
             guard Ask.accept("Receive \(describe(items)) from \(from)?", detail: "It's put on the clipboard, ready to paste.") else {
                 for item in items { send(Wire(t: "deny", id: id, item: item.id, err: "\(name) declined."), to: peer) }
