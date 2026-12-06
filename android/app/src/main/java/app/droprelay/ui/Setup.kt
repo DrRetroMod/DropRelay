@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.droprelay.*
 import com.journeyapps.barcodescanner.ScanContract
+import kotlinx.coroutines.launch
 import com.journeyapps.barcodescanner.ScanOptions
 import androidx.compose.material3.CircularProgressIndicator
 
@@ -356,6 +357,24 @@ private fun AutoSetup(s: UiState, vm: MainViewModel) {
     )
     Check("Read system logs", s.relay.logsGranted)
     Check("Display over other apps", s.relay.overlayGranted)
+    // On an AYN Thor, its own root service can grant both: no computer needed (ThorRoot.kt).
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var thor by remember { mutableStateOf(false) }
+    var thorProblem by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) { thor = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { ThorRoot.available() } }
+    if (thor && !(s.relay.logsGranted && s.relay.overlayGranted)) {
+        Label("This is a Thor: DropRelay can grant both itself, through the Thor's own root service. It then restarts.", color = Muted, size = 12, lines = 3)
+        Action("Set up on this Thor", Modifier.fillMaxWidth()) {
+            thorProblem = null
+            scope.launch {
+                val ok = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { ThorRoot.grantAutoSend(context) }
+                if (!ok) thorProblem = "The Thor's root service didn't answer. Check that Force SELinux is off in the Thor's settings, or use the commands below."
+            }
+        }
+        thorProblem?.let { Label(it, color = Muted, size = 12, lines = 4) }
+        Label("Or from a computer with ADB:", color = Muted, size = 12)
+    }
     SelectionContainer {
         Text(
             "adb shell pm grant $pkg android.permission.READ_LOGS\nadb shell appops set $pkg SYSTEM_ALERT_WINDOW allow\nadb shell am force-stop $pkg",
