@@ -129,6 +129,13 @@ class LogWatcher(private val context: Context) {
 
     fun start() {
         thread(isDaemon = true, name = "droprelay-logs") {
+            // Anything going wrong here costs automatic sending, never the app.
+            runCatching { watch() }.onFailure { Relay.setWatch("The copy watcher stopped: ${it.javaClass.simpleName}. Retry, or restart the Thor.", false) }
+        }
+    }
+
+    private fun watch() {
+        run {
             // On a Thor the reader runs through its root service, since Android quietly refuses ours (ThorRoot.kt).
             val thor = ThorRoot.available()
             Relay.setWatch(if (thor) "Starting through the Thor's root service…" else "Using Android's own log reader, which Android 13 and later may block without saying", true)
@@ -141,7 +148,7 @@ class LogWatcher(private val context: Context) {
                     // The reader repeats the last matching line when it starts: that one isn't a copy.
                     override fun onEvent(event: Int, path: String?) { if (System.currentTimeMillis() - begun > 1_500) copied() }
                 }.also { it.startWatching() }
-                return@thread
+                return
             }
             runCatching {
                 val p = Runtime.getRuntime().exec(arrayOf("logcat", "-T", "1", "-v", "brief", "ClipboardService:E", "*:S"))
