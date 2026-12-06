@@ -38,6 +38,8 @@ object Updates {
         data object UpToDate : Phase
         data class Downloading(val version: String) : Phase
         data class Installing(val version: String) : Phase
+        /** Android asked to confirm, and the confirm screen was left without an answer. A press opens it again. */
+        data class NeedsTap(val version: String) : Phase
         data class Failed(val reason: String) : Phase
     }
 
@@ -54,6 +56,20 @@ object Updates {
     @Volatile private var started = false
     /** Set by the activity, so an install that needs a tap can ask right away. */
     @Volatile var onScreen = false
+        set(value) {
+            field = value
+            // Back in DropRelay with Android's confirm screen left unanswered: offer it again, rather than "Installing…".
+            val p = _state.value.phase
+            if (value && p is Phase.Installing && confirm != null && System.currentTimeMillis() - confirmedAt > 1_500) set(Phase.NeedsTap(p.version))
+        }
+    @Volatile private var confirm: Intent? = null
+    @Volatile private var confirmedAt = 0L
+    /** The install handed to Android, and when. Android doesn't always answer (a confirm screen dismissed, say), so
+     *  an install that hasn't finished in a while is given up, and Check now can always start again. */
+    @Volatile private var session = -1
+    @Volatile private var since = 0L
+    private const val STALE = 60_000L
+    private const val GIVE_UP = 180_000L
 
     val current: PackageInfo get() = app.packageManager.getPackageInfo(app.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
 
@@ -88,6 +104,13 @@ object Updates {
     }
 
     fun checkNow() {
+        val p = _state.value.phase
+        val again = confirm
+        if (p is Phase.NeedsTap && again != null && session >= 0) {
+            set(Phase.Installing(p.version))
+            confirmedAt = System.currentTimeMillis()
+            if (runCatching { app.startActivity(again) }.isSuccess) return
+        }
         scope.launch { check(quietly = false) }
     }
 
@@ -95,7 +118,9 @@ object Updates {
 
     private fun check(quietly: Boolean) {
         val busy = _state.value.phase
-        if (busy is Phase.Checking || busy is Phase.Downloading || busy is Phase.Installing) return
+        if ((busy is Phase.Installing || busy is Phase.NeedsTap) && System.currentTimeMillis() - since > STALE) abandon()
+        else if (busy is Phase.NeedsTap) abandon()
+        else if (busy is Phase.Checking || busy is Phase.Downloading || busy is Phase.Installing) return
         set(Phase.Checking)
         try {
             val releases = JSONArray(read(FEED) { it.bufferedReader().readText() })
@@ -115,9 +140,20 @@ object Updates {
             read(url) { input -> file.outputStream().use { input.copyTo(it) } }
             verify(file)?.let { file.delete(); return set(Phase.Failed(it)) }
             set(Phase.Installing(version))
+            since = System.currentTimeMillis()
             install(file)
+            val mine = session
+            scope.launch {
+                delay(GIVE_UP)
+                val p = _state.value.phase
+                if (session == mine && (p is Phase.Installing || p is Phase.NeedsTap)) {
+                    abandon()
+                    set(Phase.Failed("The update didn't finish. Check now to try again."))
+                }
+            }
         } catch (e: Exception) {
-            set(if (quietly) Phase.Idle else Phase.Failed("Couldn't check for updates."))
+            session = -1
+            set(if (quietly) Phase.Idle else Phase.Failed(if (_state.value.phase is Phase.Installing) "The update couldn't be installed." else "Couldn't check for updates."))
         }
     }
 
@@ -161,7 +197,10 @@ object Updates {
             setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
             if (Build.VERSION.SDK_INT >= 34) setRequestUpdateOwnership(true)
         }
+        // Leftovers from an install that never finished would otherwise pile up.
+        installer.mySessions.forEach { runCatching { installer.abandonSession(it.sessionId) } }
         val id = installer.createSession(params)
+        session = id
         installer.openSession(id).use { session ->
             session.openWrite("base.apk", 0, file.length()).use { out ->
                 file.inputStream().use { it.copyTo(out) }
@@ -174,8 +213,11 @@ object Updates {
     }
 
     /** Android wants a tap: ask now if DropRelay is open, otherwise leave a notification. */
-    internal fun needsTap(confirm: Intent) {
+    internal fun needsTap(confirm: Intent, id: Int) {
+        if (id != session) return
         confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        this.confirm = confirm
+        confirmedAt = System.currentTimeMillis()
         val version = (_state.value.phase as? Phase.Installing)?.version.orEmpty()
         if (onScreen) {
             runCatching { app.startActivity(confirm); return }
@@ -192,7 +234,22 @@ object Updates {
             .build())
     }
 
-    internal fun finished(failure: String?) {
+    /** Gives up on the install handed to Android, if it's still there. */
+    private fun abandon() {
+        val id = session
+        session = -1
+        confirm = null
+        if (id >= 0) runCatching { app.packageManager.packageInstaller.abandonSession(id) }
+        app.getSystemService(NotificationManager::class.java)?.cancel(NOTE)
+        File(app.cacheDir, "update.apk").delete()
+        set(Phase.Idle)
+    }
+
+    internal fun finished(failure: String?, id: Int) {
+        // An answer about an install given up earlier isn't about this one.
+        if (id != session) return
+        session = -1
+        confirm = null
         File(app.cacheDir, "update.apk").delete()
         set(if (failure == null) Phase.Idle else Phase.Failed(failure))
     }
@@ -212,12 +269,13 @@ object Updates {
 /** Hears back from Android about an install. On success the app is replaced, and BootReceiver starts it again. */
 class UpdateReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        val id = intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1)
         when (intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE)) {
             PackageInstaller.STATUS_PENDING_USER_ACTION ->
-                intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)?.let(Updates::needsTap)
-            PackageInstaller.STATUS_SUCCESS -> Updates.finished(null)
-            PackageInstaller.STATUS_FAILURE_ABORTED -> Updates.finished("The update was cancelled.")
-            else -> Updates.finished("The update couldn't be installed.")
+                intent.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)?.let { Updates.needsTap(it, id) }
+            PackageInstaller.STATUS_SUCCESS -> Updates.finished(null, id)
+            PackageInstaller.STATUS_FAILURE_ABORTED -> Updates.finished("The update was cancelled.", id)
+            else -> Updates.finished("The update couldn't be installed.", id)
         }
     }
 }

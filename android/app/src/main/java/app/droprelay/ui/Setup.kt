@@ -312,6 +312,7 @@ private fun Updating() {
         Updates.Phase.UpToDate -> "Up to date (${Updates.current.versionName})"
         is Updates.Phase.Downloading -> "Downloading ${p.version}…"
         is Updates.Phase.Installing -> "Installing ${p.version}…"
+        is Updates.Phase.NeedsTap -> "Install ${p.version}"
         is Updates.Phase.Failed -> p.reason
     }
     Option("") { Choice(status, false, Modifier.weight(1f)) { Updates.checkNow() } }
