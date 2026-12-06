@@ -19,16 +19,6 @@ object OtherScreen {
 
     fun type(d: Display): Int? = runCatching { Display::class.java.getMethod("getType").invoke(d) as Int }.getOrNull()
 
-    private fun typeName(d: Display) = when (type(d)) {
-        INTERNAL -> "built in"; EXTERNAL -> "plugged in"; WIFI -> "wireless"; OVERLAY -> "overlay"; VIRTUAL -> "virtual"
-        null -> "type unknown"; else -> "type ${type(d)}"
-    }
-
-    private fun stateName(d: Display) = when (d.state) {
-        Display.STATE_OFF -> "off"; Display.STATE_ON -> "on"; Display.STATE_DOZE, Display.STATE_DOZE_SUSPEND -> "dozing"
-        else -> "state ${d.state}"
-    }
-
     private fun all(context: Context): List<Display> =
         context.getSystemService(DisplayManager::class.java)?.displays?.toList().orEmpty()
 
@@ -48,10 +38,4 @@ object OtherScreen {
     fun other(context: Context, here: Int): Display? =
         all(context).filter { it.displayId != here }.mapNotNull { d -> score(d)?.let { d to it } }.maxByOrNull { it.second }?.first
 
-    /** What happened last time DropRelay put its view on the other screen, for Options. */
-    @Volatile var drawn: String? = null
-
-    /** Every display Android lists, for Options: "id name (type, state)". */
-    fun describe(context: Context): String =
-        all(context).joinToString("; ") { "${it.displayId} ${it.name} (${typeName(it)}, ${stateName(it)})" }
 }

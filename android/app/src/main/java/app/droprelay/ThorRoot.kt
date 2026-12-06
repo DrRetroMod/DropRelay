@@ -94,16 +94,6 @@ object ThorRoot {
         val off get() = mode == 1 || state == android.view.Display.STATE_OFF || backlights.values.any { it == 0 } ||
             panels.values.any { it.isNotEmpty() && !it.equals("On", ignoreCase = true) }
         val dark get() = off || covers.isNotEmpty()
-        override fun toString() = listOf(
-            "mode ${mode ?: "unknown"}",
-            "display " + when (state) {
-                null -> "not found"; android.view.Display.STATE_OFF -> "off"; android.view.Display.STATE_ON -> "on"
-                android.view.Display.STATE_DOZE, android.view.Display.STATE_DOZE_SUSPEND -> "dozing"; else -> "state $state"
-            },
-            if (backlights.isEmpty()) "backlight unread" else "backlight " + backlights.entries.joinToString(" ") { "${it.key} ${it.value}" },
-            if (panels.isEmpty()) "panels unread" else "panels " + panels.entries.joinToString(" ") { "${it.key} ${it.value.ifEmpty { "?" }}" },
-            if (covers.isEmpty()) "nothing over it" else "covered by " + covers.joinToString(", "),
-        ).joinToString(" · ")
     }
 
     /** The bottom screen now, [bottom] being its display. Null if this isn't a Thor. Blocks. */
@@ -160,61 +150,46 @@ object ThorRoot {
 
     /**
      * Turns the bottom screen on if it's dark, whichever way it went: AYN's "bottom screen off" (the mode), the display
-     * asleep, or the panel darkened. [force]: from a press of Turn on, so tried even if it reads lit. Returns null once
-     * it's on (or this isn't a Thor), or what was read if it couldn't be. Blocks.
+     * asleep, the panel darkened, or another app's black cover over it (Thor Wayfinder's black screen and its auto-off),
+     * which goes when it's touched. Does nothing if this isn't a Thor. Blocks.
      */
-    fun wakeBottomScreen(context: Context, force: Boolean = false, bottom: () -> android.view.Display?): String? = runCatching {
-        fun read() = readBottomScreen(context, bottom)
-        val first = read() ?: return null
-        if (!first.dark && !force) return null
-        fun settle(ms: Long): Boolean {
-            val until = System.currentTimeMillis() + ms
-            while (System.currentTimeMillis() < until) { if (read()?.off == false) return true; Thread.sleep(200) }
-            return false
-        }
-        if (first.off || (force && first.covers.isEmpty())) run {
-            // AYN's own "bottom screen off". A write can be lost while another app is using the service: tried twice.
-            for (attempt in 1..2) {
-                if (screenMode(context) != 1) break
-                run("settings put system $SCREEN_MODE 0")
-                if (settle(1_500) && !force) return@run
+    fun wakeBottomScreen(context: Context, bottom: () -> android.view.Display?) {
+        runCatching {
+            fun read() = readBottomScreen(context, bottom)
+            val first = read() ?: return
+            if (!first.dark) return
+            fun settle(ms: Long): Boolean {
+                val until = System.currentTimeMillis() + ms
+                while (System.currentTimeMillis() < until) { if (read()?.off == false) return true; Thread.sleep(200) }
+                return false
             }
-            // Asleep: a wake key sent to that screen.
-            bottom()?.takeIf { it.state == android.view.Display.STATE_OFF }?.let {
-                run("input -d ${it.displayId} keyevent KEYCODE_WAKEUP")
-                if (settle(1_000) && !force) return@run
+            if (first.off) run {
+                // AYN's own "bottom screen off". A write can be lost while another app is using the service: tried twice.
+                for (attempt in 1..2) {
+                    if (screenMode(context) != 1) break
+                    run("settings put system $SCREEN_MODE 0")
+                    if (settle(1_500)) return@run
+                }
+                // Asleep: a wake key sent to that screen.
+                bottom()?.takeIf { it.state == android.view.Display.STATE_OFF }?.let {
+                    run("input -d ${it.displayId} keyevent KEYCODE_WAKEUP")
+                    if (settle(1_000)) return@run
+                }
+                // Still off: the panel itself powered on. Never AYN's mode switched off and back, which the Thor could
+                // apply late and leave the panel off.
+                panelsOn(context)
+                settle(1_500)
             }
-            // Still off, or Turn on pressed: the panel itself powered on. Never AYN's mode switched off and back, which the
-            // Thor could apply late and leave the panel off (0.1.10 to 0.1.15 did that).
-            panelsOn(context)
-            settle(1_500)
-        }
-        val now = read() ?: first
-        if (now.off) return "Couldn't turn the Thor's bottom screen on ($now). Tap it to wake it."
-        // Lit, but another app's window is over it: its black screen, most likely. DropRelay can't take another app's
-        // window away, so it says which app it is.
-        if (now.covers.isEmpty()) return null
-        val names = now.covers.joinToString(" and ") { pkg ->
-            runCatching { context.packageManager.run { getApplicationLabel(getApplicationInfo(pkg, 0)).toString() } }.getOrDefault(pkg)
-        }
-        val wayfinder = now.covers.any { it.contains("wayfinder", ignoreCase = true) }
-        // A black cover (Thor Wayfinder's black screen and its auto-off work this way) goes when it's touched, so
-        // DropRelay touches it: once, then twice quickly, for a cover set to wake only on a double tap. Only while a
-        // cover is there, which takes the touch, so nothing underneath is pressed. A corner, in case.
-        bottom()?.let { d ->
-            run("input -d ${d.displayId} tap 8 8")
-            Thread.sleep(700)
-            if (read()?.covers?.isNotEmpty() == true) {
-                run("input -d ${d.displayId} tap 8 8 & sleep 0.2; input -d ${d.displayId} tap 8 8; wait")
+            // A black cover goes when it's touched: once, then twice quickly, for a cover set to wake only on a double tap.
+            // Only while a cover is there, which takes the touch, so nothing underneath is pressed. A corner, in case.
+            if (read()?.covers?.isNotEmpty() != true) return
+            bottom()?.let { d ->
+                run("input -d ${d.displayId} tap 8 8")
                 Thread.sleep(700)
+                if (read()?.covers?.isNotEmpty() == true) run("input -d ${d.displayId} tap 8 8 & sleep 0.2; input -d ${d.displayId} tap 8 8; wait")
             }
-        }
-        val woke = read()?.covers?.isEmpty() == true
-        val keep = if (wayfinder) "To keep it on while DropRelay is open, set DropRelay's bottom-screen rule to Keep on in Wayfinder, or turn off its auto-off when the bottom screen is unused."
-            else "To keep it on, turn off that black screen or auto-off in $names."
-        if (woke) "$names had blacked out the bottom screen, so DropRelay woke it. $keep"
-        else "$names is covering the bottom screen with its black screen. Tap the bottom screen to wake it. $keep"
-    }.getOrElse { Log.w(TAG, "bottom screen: ${it.javaClass.simpleName}"); null }
+        }.onFailure { Log.w(TAG, "bottom screen: ${it.javaClass.simpleName}") }
+    }
 
     /**
      * Powers the Thor's built-in panels on, through [PanelPower] run by the root service with app_process. A panel already
@@ -233,16 +208,10 @@ object ThorRoot {
     /** The Thor's bottom screen: its display other than the main one. */
     fun bottomDisplay(context: Context): android.view.Display? = OtherScreen.other(context, android.view.Display.DEFAULT_DISPLAY)
 
-    /** [wakeBottomScreen] in the background, showing what was read if the screen stays dark. */
-    fun wakeBottomScreenAndSay(context: Context, force: Boolean, then: () -> Unit = {}) {
+    /** [wakeBottomScreen] in the background. */
+    fun wakeBottomScreenSoon(context: Context) {
         val app = context.applicationContext
-        kotlin.concurrent.thread(isDaemon = true) {
-            val problem = wakeBottomScreen(app, force) { bottomDisplay(app) }
-            android.os.Handler(android.os.Looper.getMainLooper()).post {
-                if (problem != null) android.widget.Toast.makeText(app, problem, android.widget.Toast.LENGTH_LONG).show()
-                then()
-            }
-        }
+        kotlin.concurrent.thread(isDaemon = true) { wakeBottomScreen(app) { bottomDisplay(app) } }
     }
 
     // MARK: Noticing copies

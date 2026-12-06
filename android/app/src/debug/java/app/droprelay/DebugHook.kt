@@ -41,10 +41,6 @@ class DebugHook : BroadcastReceiver() {
                         val (choice, folder) = Confirm.choose(intent.getStringExtra("text") ?: "Test question?", "Detail", "Save", "Not now", "Choose folder", seconds = 120)
                         Log.i("DropTest", "ask answered: $choice $folder")
                     }
-                    "covers" -> {
-                        val dump = File(context.filesDir, intent.getStringExtra("file") ?: "dump.txt").readText()
-                        Log.i("DropTest", "covers on ${intent.getIntExtra("display", 0)}: ${ThorRoot.covers(dump, intent.getIntExtra("display", 0), context.packageName)}")
-                    }
                     "send" -> {
                         val file = File(intent.getStringExtra("path")!!)
                         Files.offer(listOf(Uri.fromFile(file)), push = intent.getBooleanExtra("push", true)) { Log.i("DropTest", "send: $it") }

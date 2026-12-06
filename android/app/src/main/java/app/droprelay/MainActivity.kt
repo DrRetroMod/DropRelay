@@ -88,8 +88,8 @@ class MainActivity : ComponentActivity() {
         updateSecondScreen()
         // With both screens in use, opening DropRelay turns the Thor's bottom screen on if it's dark, every time: the Thor
         // can darken the panel while still calling its display on. The display listener then puts DropRelay's view on
-        // it. If it can't, it says what it found.
-        if (vm.state.value.useSecond) ThorRoot.wakeBottomScreenAndSay(applicationContext, force = false)
+        // it.
+        if (vm.state.value.useSecond) ThorRoot.wakeBottomScreenSoon(applicationContext)
     }
 
     private fun hideFromRecents(on: Boolean) {
@@ -131,12 +131,8 @@ class MainActivity : ComponentActivity() {
                 startActivity(Intent(this, javaClass), ActivityOptions.makeBasic().setLaunchDisplayId(here).toBundle())
             }
             second = other?.let { d ->
-                runCatching { SecondScreen(d).apply { show() } }
-                    .onSuccess { OtherScreen.drawn = "DropRelay is drawing on ${d.displayId}" }
-                    .onFailure { OtherScreen.drawn = "DropRelay couldn't draw on ${d.displayId}: ${it.javaClass.simpleName}" }
-                    .getOrNull()
+                runCatching { SecondScreen(d).apply { show() } }.getOrNull()
             }
-            if (other == null) OtherScreen.drawn = if (available == null) "No other screen to draw on" else "Not drawing on the other screen (One screen chosen)"
         }
         // This screen stays on too while both are in use, so neither goes dark under the other.
         if (second != null) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
