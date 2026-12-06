@@ -12,6 +12,9 @@ final class Keyring {
         var name: String
         let key: Data
         let paired: Date
+        /// A favourite: files it sends (Send, Share) are saved without asking, in `folder`.
+        var auto: Bool?
+        var folder: String?
     }
 
     private(set) var devices: [Device] = []
@@ -65,6 +68,13 @@ final class Keyring {
     func rename(_ id: UUID, to name: String) {
         guard let i = devices.firstIndex(where: { $0.id == id }), devices[i].name != name else { return }
         devices[i].name = name
+        save()
+    }
+
+    func setAuto(_ id: UUID, on: Bool? = nil, folder: String? = nil) {
+        guard let i = devices.firstIndex(where: { $0.id == id }) else { return }
+        if let on { devices[i].auto = on }
+        if let folder { devices[i].folder = folder }
         save()
     }
 

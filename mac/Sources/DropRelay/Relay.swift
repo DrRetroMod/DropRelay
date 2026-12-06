@@ -11,6 +11,8 @@ final class Relay: ObservableObject {
         let name: String
         let connected: Bool
         var overBluetooth = false
+        var auto = false
+        var folder: String?
     }
 
     /// A device asking to pair by code. Both screens show `code`; the person accepts here if they match.
@@ -140,6 +142,24 @@ final class Relay: ObservableObject {
         broadcast(Wire(t: "clip", id: UUID().uuidString, name: clip.device, text: clip.text))
     }
 
+    /// A favourite: what it sends is saved without asking. Asks where, the first time.
+    func setAutoAccept(_ id: UUID, _ on: Bool) {
+        keys.setAuto(id, on: on)
+        refreshDevices()
+        if on, keys.devices.first(where: { $0.id == id })?.folder == nil { chooseSaveFolder(id) }
+    }
+
+    func chooseSaveFolder(_ id: UUID) {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = false
+        panel.canChooseDirectories = true
+        panel.canCreateDirectories = true
+        panel.prompt = "Save here"
+        panel.message = "Where should files from this device be saved?"
+        NSApp.activate(ignoringOtherApps: true)
+        if panel.runModal() == .OK, let url = panel.url { keys.setAuto(id, folder: url.path); refreshDevices() }
+    }
+
     func clearHistory() { history.removeAll() }
 
     private func add(_ clip: Clip) {
@@ -218,11 +238,20 @@ final class Relay: ObservableObject {
         }
         let from = String((wire.name ?? peer.name).prefix(60))
         if wire.push == true {
-            guard Ask.accept("Receive \(describe(items)) from \(from)?", detail: "It will be saved in Downloads.") else {
-                for item in items { send(Wire(t: "deny", id: id, item: item.id, err: "\(name) declined."), to: peer) }
-                return
+            // A favourite device's sends are saved without asking, in the folder chosen for it.
+            let favourite = keys.devices.first { $0.id == peer.deviceID && $0.auto == true }
+            var folder: URL?
+            if let favourite {
+                var isDir: ObjCBool = false
+                if let path = favourite.folder, FileManager.default.fileExists(atPath: path, isDirectory: &isDir), isDir.boolValue { folder = URL(fileURLWithPath: path) }
             }
-            receive(items, batch: id, from: peer.id)
+            if favourite == nil {
+                guard Ask.accept("Receive \(describe(items)) from \(from)?", detail: "It will be saved in Downloads.") else {
+                    for item in items { send(Wire(t: "deny", id: id, item: item.id, err: "\(name) declined."), to: peer) }
+                    return
+                }
+            }
+            receive(items, batch: id, from: peer.id, into: folder, quiet: favourite != nil)
         } else {
             guard Ask.accept("Receive \(describe(items)) from \(from)?", detail: "It's put on the clipboard, ready to paste.") else {
                 for item in items { send(Wire(t: "deny", id: id, item: item.id, err: "\(name) declined."), to: peer) }
@@ -262,7 +291,7 @@ final class Relay: ObservableObject {
         }
     }
 
-    private func receive(_ items: [WireItem], batch: String, from peer: UUID) {
+    private func receive(_ items: [WireItem], batch: String, from peer: UUID, into folder: URL? = nil, quiet: Bool = false) {
         activity = "Receiving \(describe(items))…"
         DispatchQueue.global().async { [self] in
             var saved: [URL] = []
@@ -271,7 +300,7 @@ final class Relay: ObservableObject {
                 switch transfers.fetch(batch: batch, item: item, from: peer) {
                 case .failure(let error): failure = error.text
                 case .success(let temporary):
-                    let destination = Transfers.downloadsURL(for: item.name)
+                    let destination = Transfers.downloadsURL(for: item.name, in: folder)
                     do { try Transfers.place(temporary, as: item, at: destination); saved.append(destination) }
                     catch { failure = "Couldn't save \(item.name) in Downloads." }
                 }
@@ -280,8 +309,8 @@ final class Relay: ObservableObject {
             DispatchQueue.main.async { [self] in
                 if let failure { note(failure) }
                 else {
-                    note("Saved \(describe(items)) in Downloads")
-                    NSWorkspace.shared.activateFileViewerSelecting(saved)
+                    note("Saved \(describe(items)) in \(saved.first?.deletingLastPathComponent().lastPathComponent ?? "Downloads")")
+                    if !quiet { NSWorkspace.shared.activateFileViewerSelecting(saved) }
                 }
             }
         }
@@ -487,7 +516,7 @@ final class Relay: ObservableObject {
         // Over Bluetooth only if it has no Wi-Fi connection as well.
         let wifi = Set(live.filter { !$0.overBluetooth }.compactMap(\.deviceID))
         devices = keys.devices.map {
-            Device(id: $0.id, name: $0.name, connected: connected.contains($0.id), overBluetooth: connected.contains($0.id) && !wifi.contains($0.id))
+            Device(id: $0.id, name: $0.name, connected: connected.contains($0.id), overBluetooth: connected.contains($0.id) && !wifi.contains($0.id), auto: $0.auto ?? false, folder: $0.folder)
         }
     }
 }

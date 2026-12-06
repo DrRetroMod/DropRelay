@@ -330,8 +330,8 @@ final class Transfers {
     }
 
     /// A name that isn't taken yet in Downloads: "photo.jpg", then "photo 2.jpg", and so on.
-    static func downloadsURL(for name: String) -> URL {
-        let folder = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0]
+    static func downloadsURL(for name: String, in chosen: URL? = nil) -> URL {
+        let folder = chosen ?? FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0]
         let base = (name as NSString).deletingPathExtension, ext = (name as NSString).pathExtension
         var url = folder.appendingPathComponent(name)
         var n = 2

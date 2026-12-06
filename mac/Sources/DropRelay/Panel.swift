@@ -89,14 +89,18 @@ struct Panel: View {
                         Text(device.name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
                         Spacer()
                         Circle().fill(device.connected ? Theme.android : Theme.raised).frame(width: 7, height: 7)
+                        if device.auto { Text("Auto").font(.system(size: 11, weight: .bold)).foregroundStyle(Theme.android) }
                         Text(device.connected ? (device.overBluetooth ? "Connected over Bluetooth" : "Connected") : "Not connected").font(.system(size: 11)).foregroundStyle(Theme.muted)
                     }
                     .padding(10)
                     .hoverRow()
                     .contextMenu {
+                        Button(device.auto ? "Stop auto-accepting from \(device.name)" : "Auto-accept sends from \(device.name)") { relay.setAutoAccept(device.id, !device.auto) }
+                        Button("Save its files in…") { relay.chooseSaveFolder(device.id) }
+                        Divider()
                         Button("Unpair \(device.name)…", role: .destructive) { unpairing = device }
                     }
-                    .help("Right-click to unpair")
+                    .help("Right-click for auto-accept, its save folder, or to unpair")
                 }
             }
         }
