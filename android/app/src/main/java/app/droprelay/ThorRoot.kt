@@ -183,8 +183,7 @@ object ThorRoot {
     }.getOrElse { Log.w(TAG, "bottom screen: ${it.javaClass.simpleName}"); null }
 
     /** The Thor's bottom screen: its display other than the main one. */
-    fun bottomDisplay(context: Context): android.view.Display? =
-        context.getSystemService(android.hardware.display.DisplayManager::class.java)?.displays?.firstOrNull { it.displayId != android.view.Display.DEFAULT_DISPLAY }
+    fun bottomDisplay(context: Context): android.view.Display? = OtherScreen.other(context, android.view.Display.DEFAULT_DISPLAY)
 
     /** [wakeBottomScreen] in the background, showing what was read if the screen stays dark. */
     fun wakeBottomScreenAndSay(context: Context, force: Boolean, then: () -> Unit = {}) {
