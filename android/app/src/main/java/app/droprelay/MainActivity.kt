@@ -127,6 +127,9 @@ class MainActivity : ComponentActivity() {
             }
             second = other?.let { runCatching { SecondScreen(it).apply { show() } }.getOrNull() }
         }
+        // This screen stays on too while both are in use, so neither goes dark under the other.
+        if (second != null) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         vm.setDual(second != null, available != null)
     }
 
@@ -173,6 +176,9 @@ class MainActivity : ComponentActivity() {
             }
             setContentView(view)
             window!!.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
+            // As games and emulators do with both screens in use: the screen's timeout would otherwise turn it off.
+            // Only while this is showing, which is while DropRelay is open.
+            window!!.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
 
         override fun dispatchKeyEvent(event: KeyEvent): Boolean =
