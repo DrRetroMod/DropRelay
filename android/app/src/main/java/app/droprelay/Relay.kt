@@ -77,6 +77,14 @@ data class RelayState(
     val autoAccept: Boolean = false,
     /** Where they're saved: a folder picked in Android's file picker (a tree URI), or Downloads › DropRelay if null. */
     val saveFolder: String? = null,
+    /** How copies are being noticed for automatic sending, said plainly; null while it's off. */
+    val watch: String? = null,
+    /** False when that way isn't working, so it's shown as a problem with a retry. */
+    val watchOk: Boolean = true,
+    /** When a copy was last noticed (ms), to show it's working. */
+    val lastNoticed: Long = 0,
+    /** Bumped to start the copy watcher again. */
+    val watchEpoch: Int = 0,
 ) {
     val macLabel get() = macName ?: pairing?.name ?: "your Mac"
     val autoReady get() = autoSend && logsGranted && overlayGranted
@@ -180,6 +188,10 @@ object Relay {
     }
 
     internal fun setFiles(text: String?) = _state.update { it.copy(files = text) }
+
+    internal fun setWatch(text: String?, ok: Boolean) = _state.update { it.copy(watch = text, watchOk = ok) }
+    internal fun noticed() = _state.update { it.copy(lastNoticed = System.currentTimeMillis()) }
+    fun restartWatch() = _state.update { it.copy(watchEpoch = it.watchEpoch + 1) }
 
     /** A line about a transfer, shown for a few seconds. */
     fun note(text: String) {

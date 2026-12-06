@@ -102,6 +102,13 @@ object ThorRoot {
         return null
     }
 
+    /** Whether the root log reader is still running. Null if it can't be told (the service didn't answer). Blocks. */
+    fun copyWatchRunning(context: Context): Boolean? {
+        val pid = pidFile(context).takeIf { it.exists() }?.readText()?.trim()?.toIntOrNull() ?: return false
+        val out = run("cat /proc/$pid/comm 2>/dev/null; echo end") ?: return null
+        return out.trim().startsWith("logcat")
+    }
+
     /** Stops the root log reader, if it's running. Blocks. */
     fun stopCopyWatch(context: Context) {
         val pid = pidFile(context).takeIf { it.exists() }?.readText()?.trim()?.toIntOrNull() ?: return

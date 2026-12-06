@@ -95,9 +95,9 @@ class RelayService : Service() {
             }
         }
         scope.launch {
-            Relay.state.map { it.autoReady }.distinctUntilChanged().collect { on ->
+            Relay.state.map { it.autoReady to it.watchEpoch }.distinctUntilChanged().collect { (on, _) ->
                 watcher?.stop(); watcher = null
-                if (on) watcher = LogWatcher(applicationContext).also { it.start() }
+                if (on) watcher = LogWatcher(applicationContext).also { it.start() } else Relay.setWatch(null, true)
             }
         }
     }

@@ -130,8 +130,12 @@ class LogWatcher(private val context: Context) {
     fun start() {
         thread(isDaemon = true, name = "droprelay-logs") {
             // On a Thor the reader runs through its root service, since Android quietly refuses ours (ThorRoot.kt).
-            val file = ThorRoot.startCopyWatch(context)
+            val thor = ThorRoot.available()
+            Relay.setWatch(if (thor) "Starting through the Thor's root service…" else "Using Android's own log reader, which Android 13 and later may block without saying", true)
+            val file = if (thor) ThorRoot.startCopyWatch(context) else null
+            if (thor && file == null) Relay.setWatch("The Thor's root service didn't start the copy watcher. Check that Force SELinux is off in the Thor's settings, then retry.", false)
             if (file != null && !stopped) {
+                Relay.setWatch("Watching for copies through the Thor's root service", true)
                 val begun = System.currentTimeMillis()
                 observer = object : android.os.FileObserver(file, MODIFY) {
                     // The reader repeats the last matching line when it starts: that one isn't a copy.
@@ -150,6 +154,7 @@ class LogWatcher(private val context: Context) {
     }
 
     private fun copied() {
+        Relay.noticed()
         val now = System.currentTimeMillis()
         // Our own writes from the Mac set this off too.
         if (now - last < 500 || now - Relay.lastSetAt < 1_500) return
