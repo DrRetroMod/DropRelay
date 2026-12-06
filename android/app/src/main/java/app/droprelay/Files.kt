@@ -410,7 +410,7 @@ object Files {
         }
     }
 
-    /** Fetches each item into [tree] (a folder picked with the system picker), or Downloads › DropRelay. Blocks. */
+    /** Fetches each item into [tree] (a folder picked with the system picker), or Downloads. Blocks. */
     private fun save(id: String, items: List<Item>, tree: Uri?) {
         Relay.note("Receiving ${describe(items)}…")
         for (item in items) {
@@ -427,11 +427,11 @@ object Files {
     }
 
     private fun folderName(tree: Uri? = Relay.state.value.saveFolder?.let(Uri::parse)): String {
-        tree ?: return "Downloads › DropRelay"
+        tree ?: return "Downloads"
         return android.provider.DocumentsContract.getTreeDocumentId(tree).substringAfter(':').ifEmpty { "the chosen folder" }
     }
 
-    /** Somewhere to write a file: [tree], or Downloads › DropRelay. Returns its URI, and what to call when it's complete. */
+    /** Somewhere to write a file: [tree], or Downloads. Returns its URI, and what to call when it's complete. */
     private fun createTarget(name: String, tree: Uri?): Pair<Uri, () -> Unit>? {
         tree?.let { tree ->
             val parent = android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, android.provider.DocumentsContract.getTreeDocumentId(tree))
@@ -441,7 +441,7 @@ object Files {
         val values = ContentValues().apply {
             put(MediaStore.Downloads.DISPLAY_NAME, name)
             put(MediaStore.Downloads.MIME_TYPE, mimeOf(name))
-            put(MediaStore.Downloads.RELATIVE_PATH, "Download/DropRelay")
+            put(MediaStore.Downloads.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS)
             put(MediaStore.Downloads.IS_PENDING, 1)
         }
         val uri = app.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return null
@@ -498,7 +498,16 @@ object Confirm {
         val answer = CompletableFuture<Int>()
         /** For [OTHER]: the folder picked. */
         @Volatile var folder: Uri? = null
+        /** The question is up on screen, so no notification is needed. */
+        @Volatile var onScreen = false
+        internal var notify: () -> Unit = {}
+        internal var unnotify: () -> Unit = {}
     }
+
+    /** The on-screen question is showing: take the notification away. */
+    fun shown(id: String) { pending[id]?.let { it.onScreen = true; it.unnotify() } }
+    /** The on-screen question went away unanswered (Home, another app): leave a notification to come back to it. */
+    fun hidden(id: String) { pending[id]?.takeIf { !it.answer.isDone }?.let { it.onScreen = false; it.notify() } }
 
     private val pending = ConcurrentHashMap<String, Pending>()
     private const val CHANNEL = "incoming"
@@ -532,8 +541,15 @@ object Confirm {
             note.addAction(Notification.Action.Builder(null, other, PendingIntent.getActivity(app, id.hashCode() + 7, pick, PendingIntent.FLAG_IMMUTABLE)).build())
         }
         note.addAction(Notification.Action.Builder(null, no, reply(NO)).build())
-        notifications.notify(id.hashCode(), note.setAutoCancel(true).setCategory(Notification.CATEGORY_CALL).build())
+        // Swiping it away is the same as Not now.
+        note.setDeleteIntent(reply(NO)).setOnlyAlertOnce(true).setCategory(Notification.CATEGORY_REMINDER)
+        val built = note.build()
+        // The question goes up on screen. The notification is only for when it can't (Android didn't let it open), or
+        // when it was left without an answer, so it can be found again.
+        p.notify = { if (!p.answer.isDone) notifications.notify(id.hashCode(), built) }
+        p.unnotify = { notifications.cancel(id.hashCode()) }
         runCatching { app.startActivity(open) }
+        if (runCatching { p.answer.get(2, TimeUnit.SECONDS) }.isFailure && !p.onScreen) p.notify()
         val choice = runCatching { p.answer.get(seconds, TimeUnit.SECONDS) }.getOrDefault(NO)
         p.answer.complete(NO)
         pending.remove(id)
@@ -552,15 +568,58 @@ class ConfirmActivity : Activity() {
     private var id: String? = null
     private var dialog: AlertDialog? = null
 
+    private var picking = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val id = intent.getStringExtra("id")
-        val p = id?.let(Confirm::get)
-        if (id == null || p == null) { finish(); return }
+        if (!open(intent, fresh = savedInstanceState == null)) finish()
+    }
+
+    // There's only ever one of this screen: a tap on the notification, or a second question, arrives here.
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val previous = id
+        val next = intent.getStringExtra("id")
+        if (next == null || Confirm.get(next) == null) return
+        if (next == previous) {
+            // Already showing this question; "Choose folder" from the notification goes straight to the picker.
+            val p = Confirm.get(next) ?: return
+            if (intent.getBooleanExtra("pick", false) && p.other != null && !picking) { runCatching { dialog?.dismiss() }; pick(p) }
+            return
+        }
+        // A newer question takes the screen; the one before stays in the notifications.
+        runCatching { dialog?.dismiss() }
+        dialog = null
+        open(intent, fresh = true)
+        previous?.let(Confirm::hidden)
+    }
+
+    private fun open(intent: Intent, fresh: Boolean): Boolean {
+        val id = intent.getStringExtra("id") ?: return false
+        val p = Confirm.get(id) ?: return false
         this.id = id
-        p.answer.whenComplete { _, _ -> runOnUiThread { runCatching { dialog?.dismiss() }; finish() } }
-        if (savedInstanceState != null) return
-        if (intent.getBooleanExtra("pick", false) && p.other != null) pick(p) else show(p)
+        p.answer.whenComplete { _, _ ->
+            runOnUiThread {
+                if (this.id != id) return@runOnUiThread
+                runCatching { dialog?.dismiss() }
+                finish()
+            }
+        }
+        if (fresh) { if (intent.getBooleanExtra("pick", false) && p.other != null) pick(p) else show(p) }
+        Confirm.shown(id)
+        return true
+    }
+
+    override fun onResume() {
+        super.onResume()
+        id?.let(Confirm::shown)
+    }
+
+    override fun onStop() {
+        super.onStop()
+        // The folder picker covers this screen, and that's still answering.
+        if (!picking && !isChangingConfigurations) id?.let(Confirm::hidden)
     }
 
     private fun show(p: Confirm.Pending) {
@@ -590,12 +649,14 @@ class ConfirmActivity : Activity() {
 
     /** The system's folder picker. Cancelled: back to the question. */
     private fun pick(p: Confirm.Pending) {
-        runCatching { startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), PICK) }.onFailure { show(p) }
+        picking = true
+        runCatching { startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), PICK) }.onFailure { picking = false; show(p) }
     }
 
     @Deprecated("Activity result")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        picking = false
         val id = id ?: return finish()
         val p = Confirm.get(id) ?: return finish()
         val folder = data?.data

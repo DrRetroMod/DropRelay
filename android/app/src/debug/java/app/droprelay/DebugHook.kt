@@ -36,6 +36,11 @@ class DebugHook : BroadcastReceiver() {
                         }
                         Log.i("DropTest", "shelf after paste: ${Files.shelf}")
                     }
+                    // Apart from this broadcast, which would otherwise hold up the answer's own broadcast.
+                    "ask" -> thread {
+                        val (choice, folder) = Confirm.choose(intent.getStringExtra("text") ?: "Test question?", "Detail", "Save", "Not now", "Choose folder", seconds = 120)
+                        Log.i("DropTest", "ask answered: $choice $folder")
+                    }
                     "send" -> {
                         val file = File(intent.getStringExtra("path")!!)
                         Files.offer(listOf(Uri.fromFile(file)), push = intent.getBooleanExtra("push", true)) { Log.i("DropTest", "send: $it") }

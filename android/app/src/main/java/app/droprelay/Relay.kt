@@ -75,7 +75,7 @@ data class RelayState(
     val activity: String? = null,
     /** Files the Mac sends (Send) are saved without asking. */
     val autoAccept: Boolean = false,
-    /** Where they're saved: a folder picked in Android's file picker (a tree URI), or Downloads › DropRelay if null. */
+    /** Where they're saved: a folder picked in Android's file picker (a tree URI), or Downloads if null. */
     val saveFolder: String? = null,
     /** How copies are being noticed for automatic sending, said plainly; null while it's off. */
     val watch: String? = null,
