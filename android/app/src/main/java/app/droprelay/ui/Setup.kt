@@ -227,25 +227,6 @@ private fun Options(s: UiState, vm: MainViewModel) {
         Choice("One", !s.screens.useSecond, Modifier.weight(1f)) { vm.setUseSecond(false) }
         Choice("Two", s.screens.useSecond, Modifier.weight(1f)) { vm.setUseSecond(true) }
     }
-    // On a Thor: what DropRelay reads for the bottom screen, and a way to turn it on.
-    var bottom by remember { mutableStateOf<String?>(null) }
-    var waking by remember { mutableStateOf(false) }
-    var readAgain by remember { mutableStateOf(0) }
-    LaunchedEffect(readAgain) {
-        bottom = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            app.droprelay.ThorRoot.readBottomScreen(context) { app.droprelay.ThorRoot.bottomDisplay(context) }?.let {
-                "$it\nScreens: ${app.droprelay.OtherScreen.describe(context)}\n${app.droprelay.OtherScreen.drawn ?: "Not drawn on the other screen yet"}"
-            }
-        }
-    }
-    bottom?.let { reading ->
-        Option("Bottom screen") {
-            Choice(if (waking) "Turning on…" else "Turn on", false, Modifier.weight(1f)) {
-                if (!waking) { waking = true; app.droprelay.ThorRoot.wakeBottomScreenAndSay(context, force = true) { waking = false; readAgain++ } }
-            }
-        }
-        Option("") { Label(reading, Modifier.weight(1f), Muted, size = 12, lines = 10) }
-    }
     Themes()
     val pickFolder = rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) Relay.setSaveFolder(uri)
