@@ -49,10 +49,11 @@ object ThorRoot {
      * Grants reading logs and drawing over apps to DropRelay, then restarts it so the log permission takes effect.
      * Returns false if the service couldn't be reached. Blocks: not on the main thread.
      */
-    fun grantAutoSend(context: Context): Boolean {
+    fun grantAutoSend(context: Context): Boolean = runCatching { grant(context) }.getOrDefault(false)
+
+    private fun grant(context: Context): Boolean {
         val pkg = context.packageName
-        require(pkg.matches(Regex("[A-Za-z0-9_.]+")))
-        if (!available()) return false
+        if (!pkg.matches(Regex("[A-Za-z0-9_.]+")) || !available()) return false
         // Other apps use the same service (Thor Wayfinder does, all the time), and a call that overlaps another can come
         // back empty without having run. So each grant is checked, and tried again a few times.
         val logs = { context.checkSelfPermission(android.Manifest.permission.READ_LOGS) == android.content.pm.PackageManager.PERMISSION_GRANTED }
@@ -77,19 +78,42 @@ object ThorRoot {
     // reader instead: logcat, kept to DropRelay's own "Denying clipboard access" line, adding a line to a file in
     // DropRelay's folder for each copy. The app watches the file. Nothing else is read or kept.
 
+    // Every file here is made by DropRelay itself before the service writes to it, so it stays DropRelay's. A file the
+    // service makes belongs to root, and after an update DropRelay may no longer be allowed to read or remove it.
+    // Versions up to 0.1.4 made the pid file that way; it's cleared through the service, and nothing here throws.
     private fun copiesFile(context: Context) = java.io.File(context.filesDir, "thor-copies")
     private fun pidFile(context: Context) = java.io.File(context.filesDir, "thor-copies.pid")
 
+    /** Removes a file, through the service if DropRelay isn't allowed to. */
+    private fun remove(file: java.io.File) {
+        if (runCatching { file.delete() || !file.exists() }.getOrDefault(false)) return
+        run("rm -f '${file.path}'")
+    }
+
+    /** Makes an empty file that DropRelay owns, clearing one root left. */
+    private fun fresh(file: java.io.File): Boolean {
+        remove(file)
+        return runCatching { file.writeText(""); true }.getOrDefault(false)
+    }
+
+    private fun readPid(context: Context): Int? {
+        val file = pidFile(context)
+        if (!runCatching { file.exists() }.getOrDefault(false)) return null
+        val text = runCatching { file.readText() }.getOrNull() ?: run("cat '${file.path}'")
+        return text?.trim()?.toIntOrNull()
+    }
+
     /** Starts the root log reader, replacing one left from before. Returns the file it writes to, or null. Blocks. */
-    fun startCopyWatch(context: Context): java.io.File? {
+    fun startCopyWatch(context: Context): java.io.File? = runCatching {
         val pkg = context.packageName
-        require(pkg.matches(Regex("[A-Za-z0-9_.]+")))
-        if (!available()) return null
+        if (!pkg.matches(Regex("[A-Za-z0-9_.]+")) || !available()) return null
         stopCopyWatch(context)
-        val out = copiesFile(context).apply { writeText("") }
-        val pid = pidFile(context).apply { delete() }
+        val out = copiesFile(context)
+        val pid = pidFile(context)
+        if (!fresh(out) || !fresh(pid)) return null
         // The service runs one short line and returns its first line of output, so the work goes in a script.
         val script = java.io.File(context.filesDir, "thor-copies.sh")
+        if (!fresh(script)) return null
         script.writeText(
             "echo \$\$ > '${pid.path}'\n" +
                 "exec logcat -T 1 -v brief -e 'Denying clipboard access to ${pkg.replace(".", "\\.")},' ClipboardService:E '*:S' >> '${out.path}' 2>/dev/null\n",
@@ -97,23 +121,25 @@ object ThorRoot {
         for (attempt in 1..3) {
             run("sh '${script.path}' > /dev/null 2>&1 &")
             Thread.sleep(400)
-            if (pid.exists()) return out
+            if (readPid(context) != null) return out
         }
-        return null
-    }
+        null
+    }.getOrElse { Log.w(TAG, "copy watch didn't start: ${it.javaClass.simpleName}"); null }
 
     /** Whether the root log reader is still running. Null if it can't be told (the service didn't answer). Blocks. */
-    fun copyWatchRunning(context: Context): Boolean? {
-        val pid = pidFile(context).takeIf { it.exists() }?.readText()?.trim()?.toIntOrNull() ?: return false
+    fun copyWatchRunning(context: Context): Boolean? = runCatching {
+        val pid = readPid(context) ?: return false
         val out = run("cat /proc/$pid/comm 2>/dev/null; echo end") ?: return null
-        return out.trim().startsWith("logcat")
-    }
+        out.trim().startsWith("logcat")
+    }.getOrNull()
 
     /** Stops the root log reader, if it's running. Blocks. */
     fun stopCopyWatch(context: Context) {
-        val pid = pidFile(context).takeIf { it.exists() }?.readText()?.trim()?.toIntOrNull() ?: return
-        // Only the reader this started: its pid, and only if that process is still logcat.
-        run("[ \"\$(cat /proc/$pid/comm 2>/dev/null)\" = logcat ] && kill $pid")
-        pidFile(context).delete()
+        runCatching {
+            val pid = readPid(context)
+            // Only the reader this started: its pid, and only if that process is still logcat.
+            if (pid != null) run("[ \"\$(cat /proc/$pid/comm 2>/dev/null)\" = logcat ] && kill $pid")
+            remove(pidFile(context))
+        }
     }
 }
