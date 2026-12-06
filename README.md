@@ -73,7 +73,7 @@ Copies from Apple devices always arrive on their own. Going the other way, Andro
 
 To have copies go automatically, choose **Options › Send copies › Automatically**. It needs two permissions, granted once.
 
-**On an AYN Thor** there's nothing more to do than press **Set up on this Thor** on that screen: DropRelay grants both to itself through the Thor's own root service (the one behind Settings › Thor › Run script as root), then restarts. It needs the Thor's **Force SELinux** setting off, which is how it ships. It only ever grants DropRelay's own permissions, and works alongside other apps that use the same service, such as Thor Wayfinder, whose notes on the service showed the way.
+**On an AYN Thor** there's nothing more to do than press **Set up on this Thor** on that screen. Since Android 13 quietly stops an app reading the system log from the background, the Thor's root service also runs the copy watcher, and **Options** shows whether it's running, when a copy was last noticed, and a **Retry** if it stopped: DropRelay grants both to itself through the Thor's own root service (the one behind Settings › Thor › Run script as root), then restarts. It needs the Thor's **Force SELinux** setting off, which is how it ships. It only ever grants DropRelay's own permissions, and works alongside other apps that use the same service, such as Thor Wayfinder, whose notes on the service showed the way.
 
 **On other devices**, grant them from a computer with ADB:
 
@@ -95,9 +95,9 @@ With those, DropRelay notices each copy and opens for a split second to read it.
 
 Text still syncs instantly, with no prompt. Everything else works by **copy on one device, paste on the other**, and asks first.
 
-- **Mac to Android:** copy files or folders in Finder (or an image). On the Android device a link to them is on the clipboard: paste in a file manager that can paste files. Nothing is sent when you copy, only the name and size. The paste is what fetches it, streamed from the Mac at that moment.
+- **Mac to Android:** copy files or folders in Finder (or an image). The Android device asks right away: **Save to Downloads** (**A**), **Choose folder** (**X**, Android's folder picker) or **Not now** (**B**). Not now leaves a link on the clipboard: paste it in a file manager that can paste files, and it's fetched at that moment, after one more prompt. Nothing is sent when you copy, only the name and size.
 - **Android to Mac:** copy files in a file manager (then press **Y**, use the notification or the tile to send the clipboard, or turn on automatic copies). The Mac puts the file on its clipboard without fetching anything. When you paste in Finder or another app, DropRelay asks "Receive photo.jpg (4 MB) from Thor?"; **Accept** (or **Enter**) and the file arrives where you pasted. It works through a small local network drive that DropRelay mounts for itself, so macOS asks once to allow network volumes. Folders, or a Mac where that drive can't be mounted, ask when the offer arrives instead and put a normal file on the clipboard. To always ask on arrival: `defaults write app.droprelay.mac davPaste -bool false`.
-- **Confirm first:** on Android, before a paste fetches anything, a prompt says what's coming and from where. **A** accepts, **B** declines.
+- **Confirm first:** on Android, nothing is fetched until you choose, and a paste asks once more what's coming and from where. **A** accepts, **B** declines.
 - **Copied and pasted on the same device:** normal pasting, as many times as you like. DropRelay doesn't touch it.
 - **Copied on the other device:** one paste on Android, then it's done. On the Mac, as above.
 - **Send, Share and drag and drop**, for apps that can't paste files: **Send…** in the Mac panel (or drop files on it), **Send** on Android, and **Share › Send to Mac**. The other device is asked before anything is received, and the files go to Downloads (Android: Downloads › DropRelay).
