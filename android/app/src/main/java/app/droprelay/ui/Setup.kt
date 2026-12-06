@@ -251,8 +251,12 @@ private fun Options(s: UiState, vm: MainViewModel) {
         Choice("On", s.relay.keepInBackground, Modifier.weight(1f), DroidGreen) { Relay.setKeepInBackground(true) }
         Choice("Off", !s.relay.keepInBackground, Modifier.weight(1f)) { Relay.setKeepInBackground(false) }
     }
-    if (s.relay.keepInBackground) Option("") {
-        Label("Hidden from recent apps when you leave, so it can't be swiped away. Open it from its notification or the app icon.", Modifier.weight(1f), Muted, size = 12, lines = 3)
+    Option("") {
+        Label(
+            if (s.relay.keepInBackground) "Keeps running, and starts again if something closes it. Hidden from recent apps: open it from its notification or icon."
+            else "Runs while you use it, and stops when you swipe it away in recent apps. Copies only go across while it's running.",
+            Modifier.weight(1f), Muted, size = 12, lines = 4,
+        )
     }
     Option("Battery") {
         Choice(if (unrestricted) "Unrestricted" else "Stay connected", unrestricted, Modifier.weight(1f), DroidGreen) {

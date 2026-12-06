@@ -66,7 +66,7 @@ data class RelayState(
     /** Reach the Mac over Bluetooth when Wi-Fi can't. Needs Android 12 and the "Nearby devices" permission. */
     val bluetooth: Boolean = true,
     /** Hidden from recent apps once left, so "clear all" can't close it. The notification says it's there. */
-    val keepInBackground: Boolean = false,
+    val keepInBackground: Boolean = true,
     /** Connected, but over Bluetooth rather than Wi-Fi. */
     val overBluetooth: Boolean = false,
     /** Files another device offered, waiting on the clipboard to be pasted here. */
@@ -117,7 +117,7 @@ object Relay {
             autoSend = prefs.getBoolean("autoSend", false),
             startAtBoot = prefs.getBoolean("startAtBoot", true),
             bluetooth = prefs.getBoolean("bluetooth", true),
-            keepInBackground = prefs.getBoolean("keepInBackground", false),
+            keepInBackground = prefs.getBoolean("keepInBackground", true),
             autoAccept = prefs.getBoolean("autoAccept", false),
             saveFolder = prefs.getString("saveFolder", null),
         )
