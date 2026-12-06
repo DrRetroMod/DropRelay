@@ -6,8 +6,8 @@ import android.os.Parcel
 import android.util.Log
 
 /**
- * The AYN Thor's own root service, used for one thing: granting DropRelay the two permissions that let it send copies
- * automatically, so no computer is needed.
+ * The AYN Thor's own root service, used to grant DropRelay the two permissions that let it send copies automatically
+ * (so no computer is needed), to run its copy watcher, and to turn the bottom screen back on when DropRelay opens.
  *
  * Stock Thor firmware runs a root daemon from boot. It's what Settings › Thor › "Run script as root" talks to, and it
  * answers any app while AYN's "Force SELinux" setting is off (the default). It's reached by its binder name; a call
@@ -15,7 +15,7 @@ import android.util.Log
  * Long commands are dropped, so each one here is short. Learnt from how Thor Wayfinder describes and uses the service;
  * the code is DropRelay's own.
  *
- * Only fixed commands about DropRelay's own package are ever sent, and only after a press in the app.
+ * Only fixed commands are ever sent: about DropRelay's own package, its own copy watcher, and AYN's screen mode.
  */
 object ThorRoot {
     private const val TAG = "ThorRoot"
@@ -70,6 +70,25 @@ object ThorRoot {
         run("am force-stop $pkg; am start -n $pkg/.MainActivity")
         return true
     }
+
+    // MARK: The bottom screen
+
+    // AYN's screen mode is a system setting: 0 both screens on, 1 bottom screen off, 2 top screen off. Apps can read it;
+    // only the system (or the root service) can change it.
+    private const val SCREEN_MODE = "dual_screen_display_mode"
+
+    /** Whether AYN's own setting has the bottom screen turned off. False on other devices. */
+    fun bottomScreenOff(context: Context): Boolean = runCatching {
+        android.provider.Settings.System.getString(context.contentResolver, SCREEN_MODE)?.trim() == "1"
+    }.getOrDefault(false)
+
+    /** Turns the bottom screen back on, if AYN's setting has it off. Returns whether it's on now. Blocks. */
+    fun bottomScreenOn(context: Context): Boolean = runCatching {
+        if (!bottomScreenOff(context)) return true
+        run("settings put system $SCREEN_MODE 0")
+        Thread.sleep(300)
+        !bottomScreenOff(context)
+    }.getOrDefault(false)
 
     // MARK: Noticing copies
 
