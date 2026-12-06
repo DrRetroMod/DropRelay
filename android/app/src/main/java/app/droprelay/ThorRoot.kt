@@ -83,13 +83,16 @@ object ThorRoot {
             ?: run("settings get system $SCREEN_MODE")?.trim()?.toIntOrNull()
 
     /**
-     * What DropRelay can tell about the bottom screen: AYN's [mode], the bottom display's Android state, and each
-     * backlight's level. The Thor can darken the panel while Android still calls the display on, so the backlights
-     * (read through the service) are the surest sign. While DropRelay is open the top screen is lit, so a backlight at
-     * 0 is the bottom one.
+     * What DropRelay can tell about the bottom screen: AYN's [mode], the bottom display's Android state, each
+     * backlight's level, each connected panel's power (the kernel's view), and other apps' windows drawn over it. The
+     * Thor can darken the panel while Android still calls the display on, and another app (Thor Wayfinder's black
+     * screen, for one) can cover a lit panel in black, so all of these count. While DropRelay is open the top screen is
+     * lit, so a backlight at 0 or a panel off is the bottom one.
      */
-    class BottomScreen(val mode: Int?, val state: Int?, val backlights: Map<String, Int>) {
-        val dark get() = mode == 1 || state == android.view.Display.STATE_OFF || backlights.values.any { it == 0 }
+    class BottomScreen(val mode: Int?, val state: Int?, val backlights: Map<String, Int>, val panels: Map<String, String>, val covers: List<String>) {
+        val off get() = mode == 1 || state == android.view.Display.STATE_OFF || backlights.values.any { it == 0 } ||
+            panels.values.any { it.isNotEmpty() && !it.equals("On", ignoreCase = true) }
+        val dark get() = off || covers.isNotEmpty()
         override fun toString() = listOf(
             "mode ${mode ?: "unknown"}",
             "display " + when (state) {
@@ -97,16 +100,42 @@ object ThorRoot {
                 android.view.Display.STATE_DOZE, android.view.Display.STATE_DOZE_SUSPEND -> "dozing"; else -> "state $state"
             },
             if (backlights.isEmpty()) "backlight unread" else "backlight " + backlights.entries.joinToString(" ") { "${it.key} ${it.value}" },
+            if (panels.isEmpty()) "panels unread" else "panels " + panels.entries.joinToString(" ") { "${it.key} ${it.value.ifEmpty { "?" }}" },
+            if (covers.isEmpty()) "nothing over it" else "covered by " + covers.joinToString(", "),
         ).joinToString(" · ")
     }
 
     /** The bottom screen now, [bottom] being its display. Null if this isn't a Thor. Blocks. */
     fun readBottomScreen(context: Context, bottom: () -> android.view.Display?): BottomScreen? = runCatching {
         if (!available()) return null
-        // One line back from the service, so all of them on one line: "name=level name=level ".
-        val lights = run("for f in /sys/class/backlight/*; do printf '%s=%s ' \"\${f##*/}\" \"\$(cat \$f/brightness)\"; done; echo")
-            .orEmpty().trim().split(' ').mapNotNull { p -> p.split('=').takeIf { it.size == 2 }?.let { (k, v) -> v.toIntOrNull()?.let { k to it } } }.toMap()
-        BottomScreen(screenMode(context), bottom()?.state, lights)
+        val display = bottom()
+        // The service runs one short line and returns one line, so the reading is a script that prints one line:
+        // "lights=name:level, panels=name:power, cover=package,". Read-only: it changes nothing.
+        val script = java.io.File(context.filesDir, "thor-screen.sh")
+        if (!fresh(script)) return null
+        script.writeText(
+            """
+            l=""; for f in /sys/class/backlight/*/brightness; do [ -e "${'$'}f" ] || continue; d=${'$'}{f%/brightness}; l="${'$'}l${'$'}{d##*/}:${'$'}(cat ${'$'}f),"; done
+            p=""; for f in /sys/class/drm/*/status; do [ -e "${'$'}f" ] || continue; d=${'$'}{f%/status}; [ "${'$'}(cat ${'$'}f)" = connected ] && p="${'$'}p${'$'}{d##*/}:${'$'}(cat ${'$'}d/dpms 2>/dev/null),"; done
+            c=${'$'}(dumpsys window windows | awk -v d="${'$'}1" '
+              /Window #/ { t = ""; k = ""; x = "" }
+              /mDisplayId=/ { split(${'$'}1, a, "="); x = a[2] }
+              / package=/ { k = ${'$'}0; sub(/.* package=/, "", k); sub(/ .*/, "", k) }
+              / ty=/ { t = ${'$'}0; sub(/.* ty=/, "", t); sub(/ .*/, "", t) }
+              /isVisible=true/ { if (x == d && t == "APPLICATION_OVERLAY" && k != "${context.packageName}") print k }' | sort -u | tr '\n' ',')
+            echo "lights=${'$'}l panels=${'$'}p cover=${'$'}c"
+            """.trimIndent() + "\n",
+        )
+        val line = run("sh '${script.path}' ${display?.displayId ?: -1}").orEmpty().trim()
+        fun part(key: String) = line.split(' ').firstOrNull { it.startsWith("$key=") }?.substringAfter('=').orEmpty()
+            .split(',').filter { it.isNotEmpty() }
+        fun pairs(key: String) = part(key).mapNotNull { e -> e.substringBeforeLast(':', "").takeIf { it.isNotEmpty() }?.let { it to e.substringAfterLast(':') } }.toMap()
+        BottomScreen(
+            screenMode(context), display?.state,
+            pairs("lights").mapNotNull { (k, v) -> v.toIntOrNull()?.let { k to it } }.toMap(),
+            pairs("panels"),
+            part("cover"),
+        )
     }.getOrNull()
 
     /**
@@ -120,25 +149,37 @@ object ThorRoot {
         if (!first.dark && !force) return null
         fun settle(ms: Long): Boolean {
             val until = System.currentTimeMillis() + ms
-            while (System.currentTimeMillis() < until) { if (read()?.dark == false) return true; Thread.sleep(200) }
+            while (System.currentTimeMillis() < until) { if (read()?.off == false) return true; Thread.sleep(200) }
             return false
         }
-        // AYN's own "bottom screen off". A write can be lost while another app is using the service: tried twice.
-        for (attempt in 1..2) {
-            if (screenMode(context) != 1) break
-            run("settings put system $SCREEN_MODE 0")
-            if (settle(1_500) && !force) return null
+        if (first.off || force) run {
+            // AYN's own "bottom screen off". A write can be lost while another app is using the service: tried twice.
+            for (attempt in 1..2) {
+                if (screenMode(context) != 1) break
+                run("settings put system $SCREEN_MODE 0")
+                if (settle(1_500) && !force) return@run
+            }
+            // Asleep: a wake key sent to that screen.
+            bottom()?.takeIf { it.state == android.view.Display.STATE_OFF }?.let {
+                run("input -d ${it.displayId} keyevent KEYCODE_WAKEUP")
+                if (settle(1_000) && !force) return@run
+            }
+            // Still off: AYN's mode switched to bottom off and back, which has the Thor power the panel up again.
+            run("settings put system $SCREEN_MODE 1; sleep 1; settings put system $SCREEN_MODE 0")
+            settle(2_500)
+            if (screenMode(context) == 1) run("settings put system $SCREEN_MODE 0")
         }
-        // Asleep: a wake key sent to that screen.
-        bottom()?.takeIf { it.state == android.view.Display.STATE_OFF }?.let {
-            run("input -d ${it.displayId} keyevent KEYCODE_WAKEUP")
-            if (settle(1_000) && !force) return null
+        val now = read() ?: first
+        if (now.off) return "Couldn't turn the Thor's bottom screen on ($now). Tap it to wake it."
+        // Lit, but another app's window is over it: its black screen, most likely. DropRelay can't take another app's
+        // window away, so it says which app it is.
+        if (now.covers.isNotEmpty()) {
+            val names = now.covers.joinToString(" and ") { pkg ->
+                runCatching { context.packageManager.run { getApplicationLabel(getApplicationInfo(pkg, 0)).toString() } }.getOrDefault(pkg)
+            }
+            return "The bottom screen is on, but $names is covering it, most likely with its black screen. Tap the bottom screen to wake it, or turn off that black screen or auto-off in $names."
         }
-        // Still dark: AYN's mode switched to bottom off and back, which has the Thor power the panel up again.
-        run("settings put system $SCREEN_MODE 1; sleep 1; settings put system $SCREEN_MODE 0")
-        if (settle(2_500)) return null
-        if (screenMode(context) == 1) run("settings put system $SCREEN_MODE 0")
-        "Couldn't turn the Thor's bottom screen on (${read() ?: first}). Tap it to wake it."
+        null
     }.getOrElse { Log.w(TAG, "bottom screen: ${it.javaClass.simpleName}"); null }
 
     /** The Thor's bottom screen: its display other than the main one. */
