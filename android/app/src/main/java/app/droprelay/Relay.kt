@@ -3,6 +3,7 @@ package app.droprelay
 import android.Manifest
 import android.app.Application
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
@@ -72,6 +73,10 @@ data class RelayState(
     val files: String? = null,
     /** A line about a file transfer that's happening or just ended. */
     val activity: String? = null,
+    /** Files the Mac sends (Send) are saved without asking. */
+    val autoAccept: Boolean = false,
+    /** Where they're saved: a folder picked in Android's file picker (a tree URI), or Downloads › DropRelay if null. */
+    val saveFolder: String? = null,
 ) {
     val macLabel get() = macName ?: pairing?.name ?: "your Mac"
     val autoReady get() = autoSend && logsGranted && overlayGranted
@@ -105,6 +110,8 @@ object Relay {
             startAtBoot = prefs.getBoolean("startAtBoot", true),
             bluetooth = prefs.getBoolean("bluetooth", true),
             keepInBackground = prefs.getBoolean("keepInBackground", false),
+            autoAccept = prefs.getBoolean("autoAccept", false),
+            saveFolder = prefs.getString("saveFolder", null),
         )
         refreshPermissions()
     }
@@ -151,6 +158,20 @@ object Relay {
     fun setAutoSend(on: Boolean) {
         app.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().putBoolean("autoSend", on).apply()
         _state.update { it.copy(autoSend = on) }
+    }
+
+    fun setAutoAccept(on: Boolean) {
+        app.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().putBoolean("autoAccept", on).apply()
+        _state.update { it.copy(autoAccept = on) }
+    }
+
+    /** A folder picked with Android's folder picker. Kept across restarts. */
+    fun setSaveFolder(tree: Uri?) {
+        if (tree != null) runCatching {
+            app.contentResolver.takePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+        }
+        app.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().putString("saveFolder", tree?.toString()).apply()
+        _state.update { it.copy(saveFolder = tree?.toString()) }
     }
 
     fun setStartAtBoot(on: Boolean) {

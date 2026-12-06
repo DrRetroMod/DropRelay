@@ -212,6 +212,21 @@ private fun Options(s: UiState, vm: MainViewModel) {
         Choice("Two", s.screens.useSecond, Modifier.weight(1f)) { vm.setUseSecond(true) }
     }
     Themes()
+    val pickFolder = rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) Relay.setSaveFolder(uri)
+    }
+    Option("Auto-accept") {
+        Choice("On", s.relay.autoAccept, Modifier.weight(1f), DroidGreen) { Relay.setAutoAccept(true) }
+        Choice("Off", !s.relay.autoAccept, Modifier.weight(1f)) { Relay.setAutoAccept(false) }
+    }
+    Option("Save files in") {
+        Choice(
+            s.relay.saveFolder?.let { Uri.parse(it).lastPathSegment?.substringAfter(':') }?.ifEmpty { null } ?: "Downloads › DropRelay",
+            s.relay.saveFolder != null, Modifier.weight(1f), DroidGreen,
+        ) { pickFolder.launch(null) }
+        if (s.relay.saveFolder != null) Choice("Reset", false) { Relay.setSaveFolder(null) }
+    }
+    Option("") { Label("Files sent from ${s.relay.macLabel} with Send are saved without asking when Auto-accept is on. Files you paste always ask.", Modifier.weight(1f), Muted, size = 12, lines = 3) }
     Option("Start at boot") {
         Choice("On", s.relay.startAtBoot, Modifier.weight(1f), DroidGreen) { Relay.setStartAtBoot(true) }
         Choice("Off", !s.relay.startAtBoot, Modifier.weight(1f)) { Relay.setStartAtBoot(false) }

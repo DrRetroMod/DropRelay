@@ -374,33 +374,49 @@ object Files {
         return pipe[0]
     }
 
-    /** Sent with Send or the Mac's Send: ask, then save in Downloads/DropRelay. */
+    /** Sent with Send or the Mac's Send: ask (unless this device auto-accepts), then save. */
     private fun receivePush(id: String, from: String, items: List<Item>) {
         thread(name = "droprelay-receive") {
-            if (!Confirm.ask("Receive ${describe(items)} from $from?", "It will be saved in Downloads › DropRelay.")) {
+            val auto = Relay.state.value.autoAccept
+            if (!auto && !Confirm.ask("Receive ${describe(items)} from $from?", "It will be saved in ${folderName()}.")) {
                 items.forEach { Relay.link?.send(Wire("deny", id = id, item = it.id, err = "${Relay.deviceName} declined.")) }
                 return@thread
             }
             Relay.note("Receiving ${describe(items)}…")
             for (item in items) {
                 val name = shownName(item)
-                val values = ContentValues().apply {
-                    put(MediaStore.Downloads.DISPLAY_NAME, name)
-                    put(MediaStore.Downloads.MIME_TYPE, mimeOf(name))
-                    put(MediaStore.Downloads.RELATIVE_PATH, "Download/DropRelay")
-                    put(MediaStore.Downloads.IS_PENDING, 1)
-                }
-                val target = app.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
-                    ?: return@thread Relay.note("Couldn't save $name in Downloads.")
-                val error = runCatching { app.contentResolver.openOutputStream(target)!!.use { fetch(id, item, it) } }.getOrElse { "Couldn't save $name in Downloads." }
+                val (target, finish) = createTarget(name) ?: return@thread Relay.note("Couldn't save $name.")
+                val error = runCatching { app.contentResolver.openOutputStream(target)!!.use { fetch(id, item, it) } }.getOrElse { "Couldn't save $name." }
                 if (error != null) {
-                    app.contentResolver.delete(target, null, null)
+                    runCatching { android.provider.DocumentsContract.deleteDocument(app.contentResolver, target) }.onFailure { app.contentResolver.delete(target, null, null) }
                     return@thread Relay.note(error)
                 }
-                app.contentResolver.update(target, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null)
+                finish()
             }
-            Relay.note("Saved ${describe(items)} in Downloads › DropRelay")
+            Relay.note("Saved ${describe(items)} in ${folderName()}")
         }
+    }
+
+    private fun folderName(): String {
+        val tree = Relay.state.value.saveFolder?.let(Uri::parse) ?: return "Downloads › DropRelay"
+        return android.provider.DocumentsContract.getTreeDocumentId(tree).substringAfter(':').ifEmpty { "the chosen folder" }
+    }
+
+    /** Somewhere to write a file: the chosen folder, or Downloads › DropRelay. Returns its URI, and what to call when it's complete. */
+    private fun createTarget(name: String): Pair<Uri, () -> Unit>? {
+        Relay.state.value.saveFolder?.let(Uri::parse)?.let { tree ->
+            val parent = android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, android.provider.DocumentsContract.getTreeDocumentId(tree))
+            val uri = runCatching { android.provider.DocumentsContract.createDocument(app.contentResolver, parent, mimeOf(name), name) }.getOrNull()
+            if (uri != null) return uri to {}
+        }
+        val values = ContentValues().apply {
+            put(MediaStore.Downloads.DISPLAY_NAME, name)
+            put(MediaStore.Downloads.MIME_TYPE, mimeOf(name))
+            put(MediaStore.Downloads.RELATIVE_PATH, "Download/DropRelay")
+            put(MediaStore.Downloads.IS_PENDING, 1)
+        }
+        val uri = app.contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values) ?: return null
+        return uri to { app.contentResolver.update(uri, ContentValues().apply { put(MediaStore.Downloads.IS_PENDING, 0) }, null, null); Unit }
     }
 }
 
