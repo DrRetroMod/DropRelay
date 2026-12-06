@@ -86,6 +86,12 @@ class MainActivity : ComponentActivity() {
         started = true
         displays.registerDisplayListener(displayListener, null)
         updateSecondScreen()
+        // With both screens in use, opening DropRelay turns the Thor's bottom screen back on if it was off. The display
+        // listener then puts DropRelay's view on it.
+        if (vm.state.value.useSecond && ThorRoot.bottomScreenOff(this)) {
+            val app = applicationContext
+            kotlin.concurrent.thread(isDaemon = true) { ThorRoot.bottomScreenOn(app) }
+        }
     }
 
     private fun hideFromRecents(on: Boolean) {
