@@ -355,9 +355,23 @@ final class RemoteBatch {
     /// Where the fetched files wait, until pasted or the clipboard moves on.
     let folder = FileManager.default.temporaryDirectory.appendingPathComponent("DropRelay-paste-\(UUID().uuidString)")
 
+    // Used when the paste itself fetches (see Dav.swift). `gate` guards these, and serialises the prompt and fetch.
+    let gate = NSLock()
+    var approved = false
+    var cache: [String: URL] = [:]
+    var read = Set<String>()
+    /// Every file has been pasted.
+    var onConsumed: (() -> Void)?
+    /// A transfer failed while Finder was waiting.
+    var problem: ((String) -> Void)?
+    var onDiscard: (() -> Void)?
+
     init(id: String, from: String, peer: UUID, items: [WireItem]) {
         self.id = id; self.from = from; self.peer = peer; self.items = items
     }
 
-    func discard() { try? FileManager.default.removeItem(at: folder) }
+    func discard() {
+        onDiscard?()
+        try? FileManager.default.removeItem(at: folder)
+    }
 }
