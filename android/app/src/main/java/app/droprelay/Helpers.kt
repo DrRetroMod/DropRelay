@@ -124,8 +124,21 @@ class LogWatcher(private val context: Context) {
     @Volatile private var process: Process? = null
     @Volatile private var last = 0L
 
+    @Volatile private var observer: android.os.FileObserver? = null
+    @Volatile private var stopped = false
+
     fun start() {
         thread(isDaemon = true, name = "droprelay-logs") {
+            // On a Thor the reader runs through its root service, since Android quietly refuses ours (ThorRoot.kt).
+            val file = ThorRoot.startCopyWatch(context)
+            if (file != null && !stopped) {
+                val begun = System.currentTimeMillis()
+                observer = object : android.os.FileObserver(file, MODIFY) {
+                    // The reader repeats the last matching line when it starts: that one isn't a copy.
+                    override fun onEvent(event: Int, path: String?) { if (System.currentTimeMillis() - begun > 1_500) copied() }
+                }.also { it.startWatching() }
+                return@thread
+            }
             runCatching {
                 val p = Runtime.getRuntime().exec(arrayOf("logcat", "-T", "1", "-v", "brief", "ClipboardService:E", "*:S"))
                 process = p
@@ -151,8 +164,10 @@ class LogWatcher(private val context: Context) {
     }
 
     fun stop() {
+        stopped = true
         process?.destroy()
         process = null
+        observer?.let { it.stopWatching(); observer = null; thread(isDaemon = true) { ThorRoot.stopCopyWatch(context) } }
     }
 }
 
