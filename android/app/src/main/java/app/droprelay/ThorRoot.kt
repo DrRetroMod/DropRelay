@@ -15,7 +15,8 @@ import android.util.Log
  * Long commands are dropped, so each one here is short. Learnt from how Thor Wayfinder describes and uses the service;
  * the code is DropRelay's own.
  *
- * Only fixed commands are ever sent: about DropRelay's own package, its own copy watcher, and AYN's screen mode.
+ * Only fixed commands are ever sent: about DropRelay's own package, its own copy watcher, AYN's screen mode (only ever
+ * set to both screens on), and powering the built-in panels on ([PanelPower]).
  */
 object ThorRoot {
     private const val TAG = "ThorRoot"
@@ -183,10 +184,10 @@ object ThorRoot {
                 run("input -d ${it.displayId} keyevent KEYCODE_WAKEUP")
                 if (settle(1_000) && !force) return@run
             }
-            // Still off: AYN's mode switched to bottom off and back, which has the Thor power the panel up again.
-            run("settings put system $SCREEN_MODE 1; sleep 1; settings put system $SCREEN_MODE 0")
-            settle(2_500)
-            if (screenMode(context) == 1) run("settings put system $SCREEN_MODE 0")
+            // Still off, or Turn on pressed: the panel itself powered on. Never AYN's mode switched off and back, which the
+            // Thor could apply late and leave the panel off (0.1.10 to 0.1.15 did that).
+            panelsOn(context)
+            settle(1_500)
         }
         val now = read() ?: first
         if (now.off) return "Couldn't turn the Thor's bottom screen on ($now). Tap it to wake it."
@@ -214,6 +215,20 @@ object ThorRoot {
         if (woke) "$names had blacked out the bottom screen, so DropRelay woke it. $keep"
         else "$names is covering the bottom screen with its black screen. Tap the bottom screen to wake it. $keep"
     }.getOrElse { Log.w(TAG, "bottom screen: ${it.javaClass.simpleName}"); null }
+
+    /**
+     * Powers the Thor's built-in panels on, through [PanelPower] run by the root service with app_process. A panel already
+     * on stays on. True if it ran. Blocks.
+     */
+    fun panelsOn(context: Context): Boolean = runCatching {
+        val apk = context.applicationInfo.sourceDir
+        val script = java.io.File(context.filesDir, "thor-panels.sh")
+        if (!fresh(script)) return false
+        script.writeText("CLASSPATH='$apk' app_process /system/bin ${PanelPower::class.java.name}\n")
+        val said = run("sh '${script.path}'").orEmpty().trim()
+        if (!said.startsWith("OK")) Log.w(TAG, "panels on: $said")
+        said.startsWith("OK")
+    }.getOrDefault(false)
 
     /** The Thor's bottom screen: its display other than the main one. */
     fun bottomDisplay(context: Context): android.view.Display? = OtherScreen.other(context, android.view.Display.DEFAULT_DISPLAY)
