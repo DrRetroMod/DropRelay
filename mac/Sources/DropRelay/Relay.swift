@@ -478,6 +478,10 @@ final class Relay: ObservableObject {
             }
             peer.verified = true
             peer.name = deviceName
+            // A device keeps one connection at a time, so any other one it has here is dead. A device whose Wi-Fi went off
+            // just goes quiet, rather than hanging up, and the Mac would otherwise keep sending to it there for minutes
+            // instead of over the Bluetooth connection it just opened.
+            for other in peers.values where other !== peer && other.deviceID == id { other.close() }
             keys.rename(id, to: deviceName)
             refreshDevices()
         case "clip":
