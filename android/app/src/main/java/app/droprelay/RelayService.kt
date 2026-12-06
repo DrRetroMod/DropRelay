@@ -39,6 +39,26 @@ class RelayService : Service() {
         }
 
         fun stop(context: Context) = context.stopService(Intent(context, RelayService::class.java))
+
+        const val RESTART = "app.droprelay.RESTART"
+
+        /** With Keep in background on: starts DropRelay again shortly, through [BootReceiver]. */
+        fun restartSoon(context: Context) {
+            val intent = PendingIntent.getBroadcast(
+                context, 0, Intent(context, BootReceiver::class.java).setAction(RESTART), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+            )
+            runCatching {
+                context.getSystemService(android.app.AlarmManager::class.java)
+                    .setAndAllowWhileIdle(android.app.AlarmManager.ELAPSED_REALTIME_WAKEUP, android.os.SystemClock.elapsedRealtime() + 2_000, intent)
+            }
+        }
+    }
+
+    // Keep in background on: DropRelay stays, and comes back if something closes it. Off: it stops when it's swiped
+    // away from recent apps (which On hides it from, so that can't happen).
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        super.onTaskRemoved(rootIntent)
+        if (Relay.state.value.keepInBackground) restartSoon(applicationContext) else stopSelf()
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -118,6 +138,10 @@ class RelayService : Service() {
         Relay.linkChanged(LinkState.SEARCHING, null, Relay.state.value.problem)
         runCatching { clipboard.removePrimaryClipChangedListener(clipListener) }
         runCatching { connectivity.unregisterNetworkCallback(network) }
+        // Closed by something else (a task killer, a battery saver) while it should stay: back in a moment. Not after
+        // unpairing, which stops it on purpose.
+        val s = Relay.state.value
+        if (s.keepInBackground && s.pairing != null) restartSoon(applicationContext)
         super.onDestroy()
     }
 
