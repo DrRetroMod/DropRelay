@@ -188,20 +188,22 @@ final class Updater: ObservableObject {
             phase = .failed("Couldn't replace the app: \(error.localizedDescription)")
             return
         }
-        // macOS opens the new copy, which waits for this one to quit before it starts (see DropRelayApp).
-        let config = NSWorkspace.OpenConfiguration()
-        config.createsNewApplicationInstance = true
-        config.arguments = [Updater.afterUpdate]
-        config.activates = false
-        NSWorkspace.shared.openApplication(at: here, configuration: config) { _, error in
-            DispatchQueue.main.async {
-                if let error {
-                    self.phase = .failed("Updated, but couldn't restart: \(error.localizedDescription). Quit and open DropRelay again.")
-                } else {
-                    NSApp.terminate(nil)
-                }
-            }
+        // A small shell left behind opens the new copy once this one has quit. Opening it from here and waiting to be
+        // told it started didn't work: the new copy waits for this one to quit first, so each waited for the other and
+        // this copy was left running.
+        let helper = Process()
+        helper.executableURL = URL(fileURLWithPath: "/bin/sh")
+        helper.arguments = [
+            "-c", "while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; /usr/bin/open -n -g \"$2\" --args \"$3\"",
+            "droprelay-restart", String(ProcessInfo.processInfo.processIdentifier), here.path, Updater.afterUpdate,
+        ]
+        do {
+            try helper.run()
+        } catch {
+            phase = .failed("Updated, but couldn't restart: \(error.localizedDescription). Quit and open DropRelay again.")
+            return
         }
+        NSApp.terminate(nil)
     }
 
     static let afterUpdate = "--after-update"
