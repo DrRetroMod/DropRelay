@@ -83,32 +83,79 @@ object ThorRoot {
             ?: run("settings get system $SCREEN_MODE")?.trim()?.toIntOrNull()
 
     /**
-     * Turns the bottom screen on, [bottom] being its display, whichever way it went dark: AYN's "bottom screen off"
-     * (the mode), or the screen's own timeout (the display asleep while the mode says both are on). Returns null once
-     * it's on, or what was found if it couldn't be, to show. Also null if this isn't a Thor. Blocks.
+     * What DropRelay can tell about the bottom screen: AYN's [mode], the bottom display's Android state, and each
+     * backlight's level. The Thor can darken the panel while Android still calls the display on, so the backlights
+     * (read through the service) are the surest sign. While DropRelay is open the top screen is lit, so a backlight at
+     * 0 is the bottom one.
      */
-    fun wakeBottomScreen(context: Context, bottom: () -> android.view.Display?): String? = runCatching {
+    class BottomScreen(val mode: Int?, val state: Int?, val backlights: Map<String, Int>) {
+        val dark get() = mode == 1 || state == android.view.Display.STATE_OFF || backlights.values.any { it == 0 }
+        override fun toString() = listOf(
+            "mode ${mode ?: "unknown"}",
+            "display " + when (state) {
+                null -> "not found"; android.view.Display.STATE_OFF -> "off"; android.view.Display.STATE_ON -> "on"
+                android.view.Display.STATE_DOZE, android.view.Display.STATE_DOZE_SUSPEND -> "dozing"; else -> "state $state"
+            },
+            if (backlights.isEmpty()) "backlight unread" else "backlight " + backlights.entries.joinToString(" ") { "${it.key} ${it.value}" },
+        ).joinToString(" · ")
+    }
+
+    /** The bottom screen now, [bottom] being its display. Null if this isn't a Thor. Blocks. */
+    fun readBottomScreen(context: Context, bottom: () -> android.view.Display?): BottomScreen? = runCatching {
         if (!available()) return null
-        fun lit() = bottom()?.state.let { it != null && it != android.view.Display.STATE_OFF }
-        fun settle(ms: Long): Boolean { val until = System.currentTimeMillis() + ms; while (System.currentTimeMillis() < until) { if (lit() && screenMode(context) != 1) return true; Thread.sleep(150) }; return false }
+        // One line back from the service, so all of them on one line: "name=level name=level ".
+        val lights = run("for f in /sys/class/backlight/*; do printf '%s=%s ' \"\${f##*/}\" \"\$(cat \$f/brightness)\"; done; echo")
+            .orEmpty().trim().split(' ').mapNotNull { p -> p.split('=').takeIf { it.size == 2 }?.let { (k, v) -> v.toIntOrNull()?.let { k to it } } }.toMap()
+        BottomScreen(screenMode(context), bottom()?.state, lights)
+    }.getOrNull()
+
+    /**
+     * Turns the bottom screen on if it's dark, whichever way it went: AYN's "bottom screen off" (the mode), the display
+     * asleep, or the panel darkened. [force]: from a press of Turn on, so tried even if it reads lit. Returns null once
+     * it's on (or this isn't a Thor), or what was read if it couldn't be. Blocks.
+     */
+    fun wakeBottomScreen(context: Context, force: Boolean = false, bottom: () -> android.view.Display?): String? = runCatching {
+        fun read() = readBottomScreen(context, bottom)
+        val first = read() ?: return null
+        if (!first.dark && !force) return null
+        fun settle(ms: Long): Boolean {
+            val until = System.currentTimeMillis() + ms
+            while (System.currentTimeMillis() < until) { if (read()?.dark == false) return true; Thread.sleep(200) }
+            return false
+        }
         // AYN's own "bottom screen off". A write can be lost while another app is using the service: tried twice.
         for (attempt in 1..2) {
             if (screenMode(context) != 1) break
             run("settings put system $SCREEN_MODE 0")
-            if (settle(1_500)) return null
+            if (settle(1_500) && !force) return null
         }
-        if (screenMode(context) == 1) return "The Thor's bottom screen is turned off in its settings, and the root service didn't turn it back on. Check that Force SELinux is off."
-        val display = bottom() ?: return "The Thor didn't report a bottom screen to turn on."
-        if (lit()) return null
-        // Asleep on its own timeout. A wake key sent to that screen, and if that doesn't do it, AYN's mode switched off
-        // and back on, which powers the screen up.
-        run("input -d ${display.displayId} keyevent KEYCODE_WAKEUP")
-        if (settle(1_000)) return null
+        // Asleep: a wake key sent to that screen.
+        bottom()?.takeIf { it.state == android.view.Display.STATE_OFF }?.let {
+            run("input -d ${it.displayId} keyevent KEYCODE_WAKEUP")
+            if (settle(1_000) && !force) return null
+        }
+        // Still dark: AYN's mode switched to bottom off and back, which has the Thor power the panel up again.
         run("settings put system $SCREEN_MODE 1; sleep 1; settings put system $SCREEN_MODE 0")
         if (settle(2_500)) return null
         if (screenMode(context) == 1) run("settings put system $SCREEN_MODE 0")
-        "Couldn't turn the Thor's bottom screen on (screen mode ${screenMode(context) ?: "unknown"}, screen ${when (display.state) { android.view.Display.STATE_OFF -> "off"; android.view.Display.STATE_ON -> "on"; android.view.Display.STATE_DOZE, android.view.Display.STATE_DOZE_SUSPEND -> "dozing"; else -> "state ${display.state}" }}). Tap it to wake it."
+        "Couldn't turn the Thor's bottom screen on (${read() ?: first}). Tap it to wake it."
     }.getOrElse { Log.w(TAG, "bottom screen: ${it.javaClass.simpleName}"); null }
+
+    /** The Thor's bottom screen: its display other than the main one. */
+    fun bottomDisplay(context: Context): android.view.Display? =
+        context.getSystemService(android.hardware.display.DisplayManager::class.java)?.displays?.firstOrNull { it.displayId != android.view.Display.DEFAULT_DISPLAY }
+
+    /** [wakeBottomScreen] in the background, showing what was read if the screen stays dark. */
+    fun wakeBottomScreenAndSay(context: Context, force: Boolean, then: () -> Unit = {}) {
+        val app = context.applicationContext
+        kotlin.concurrent.thread(isDaemon = true) {
+            val problem = wakeBottomScreen(app, force) { bottomDisplay(app) }
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                if (problem != null) android.widget.Toast.makeText(app, problem, android.widget.Toast.LENGTH_LONG).show()
+                then()
+            }
+        }
+    }
 
     // MARK: Noticing copies
 

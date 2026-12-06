@@ -86,16 +86,10 @@ class MainActivity : ComponentActivity() {
         started = true
         displays.registerDisplayListener(displayListener, null)
         updateSecondScreen()
-        // With both screens in use, opening DropRelay turns the Thor's bottom screen on if it's dark. The display listener
-        // then puts DropRelay's view on it. If it can't, it says what it found.
-        if (vm.state.value.useSecond && second == null) {
-            val app = applicationContext
-            val here = display?.displayId ?: Display.DEFAULT_DISPLAY
-            kotlin.concurrent.thread(isDaemon = true) {
-                val problem = ThorRoot.wakeBottomScreen(app) { displays.displays.firstOrNull { it.displayId != here } }
-                if (problem != null) runOnUiThread { android.widget.Toast.makeText(app, problem, android.widget.Toast.LENGTH_LONG).show() }
-            }
-        }
+        // With both screens in use, opening DropRelay turns the Thor's bottom screen on if it's dark, every time: the Thor
+        // can darken the panel while still calling its display on. The display listener then puts DropRelay's view on
+        // it. If it can't, it says what it found.
+        if (vm.state.value.useSecond) ThorRoot.wakeBottomScreenAndSay(applicationContext, force = false)
     }
 
     private fun hideFromRecents(on: Boolean) {
