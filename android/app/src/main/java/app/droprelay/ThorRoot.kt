@@ -112,18 +112,16 @@ object ThorRoot {
         // The service runs one short line and returns one line, so the reading is a script that prints one line:
         // "lights=name:level, panels=name:power, cover=package,". Read-only: it changes nothing.
         val script = java.io.File(context.filesDir, "thor-screen.sh")
-        if (!fresh(script)) return null
+        // The windows go to a file DropRelay reads and sorts through itself: the Thor's Android 13 has no awk, so a
+        // filter written in it found nothing, ever (Wayfinder's black cover read as "nothing over it").
+        val windows = java.io.File(context.filesDir, "thor-windows.txt")
+        if (!fresh(script) || !fresh(windows)) return null
         script.writeText(
             """
             l=""; for f in /sys/class/backlight/*/brightness; do [ -e "${'$'}f" ] || continue; d=${'$'}{f%/brightness}; l="${'$'}l${'$'}{d##*/}:${'$'}(cat ${'$'}f),"; done
             p=""; for f in /sys/class/drm/*/status; do [ -e "${'$'}f" ] || continue; d=${'$'}{f%/status}; [ "${'$'}(cat ${'$'}f)" = connected ] && p="${'$'}p${'$'}{d##*/}:${'$'}(cat ${'$'}d/dpms 2>/dev/null),"; done
-            c=${'$'}(dumpsys window windows | awk -v d="${'$'}1" '
-              /Window #/ { t = ""; k = ""; x = "" }
-              /mDisplayId=/ { split(${'$'}1, a, "="); x = a[2] }
-              / package=/ { k = ${'$'}0; sub(/.* package=/, "", k); sub(/ .*/, "", k) }
-              / ty=/ { t = ${'$'}0; sub(/.* ty=/, "", t); sub(/ .*/, "", t); f = (${'$'}0 ~ /\(fillxfill\)/) }
-              /isVisible=true/ { if (x == d && f && (t == "APPLICATION_OVERLAY" || t == "ACCESSIBILITY_OVERLAY") && k != "${context.packageName}") print k }' | sort -u | tr '\n' ',')
-            echo "lights=${'$'}l panels=${'$'}p cover=${'$'}c"
+            dumpsys window windows | grep -E 'Window #|mDisplayId=| package=|mAttrs=|isVisible=' > '${windows.path}'
+            echo "lights=${'$'}l panels=${'$'}p"
             """.trimIndent() + "\n",
         )
         val line = run("sh '${script.path}' ${display?.displayId ?: -1}").orEmpty().trim()
@@ -134,9 +132,30 @@ object ThorRoot {
             screenMode(context), display?.state,
             pairs("lights").mapNotNull { (k, v) -> v.toIntOrNull()?.let { k to it } }.toMap(),
             pairs("panels"),
-            part("cover"),
+            display?.let { d -> runCatching { covers(windows.readText(), d.displayId, context.packageName) }.getOrNull() }.orEmpty(),
         )
     }.getOrNull()
+
+    /**
+     * The apps whose full-screen overlay is over display [id], from `dumpsys window windows` lines: Wayfinder's black cover
+     * (an accessibility overlay) or another app's (an app overlay). Not DropRelay's own. Pure, so it can be tested.
+     */
+    fun covers(dump: String, id: Int, own: String): List<String> {
+        val found = linkedSetOf<String>()
+        var display: String? = null; var pkg: String? = null; var type: String? = null; var full = false
+        for (raw in dump.lineSequence()) {
+            val line = raw.trim()
+            when {
+                line.startsWith("Window #") -> { display = null; pkg = null; type = null; full = false }
+                line.startsWith("mDisplayId=") -> display = line.substringAfter('=').substringBefore(' ')
+                " package=" in raw && pkg == null -> pkg = raw.substringAfter(" package=").substringBefore(' ')
+                line.startsWith("mAttrs=") -> { type = line.substringAfter(" ty=", "").substringBefore(' '); full = "(fillxfill)" in line }
+                line.startsWith("isVisible=true") ->
+                    if (display == id.toString() && full && pkg != null && pkg != own && type in listOf("ACCESSIBILITY_OVERLAY", "APPLICATION_OVERLAY")) found += pkg!!
+            }
+        }
+        return found.toList()
+    }
 
     /**
      * Turns the bottom screen on if it's dark, whichever way it went: AYN's "bottom screen off" (the mode), the display
