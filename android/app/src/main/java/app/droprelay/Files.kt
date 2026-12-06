@@ -1,5 +1,7 @@
 package app.droprelay
 
+import android.content.res.AssetFileDescriptor
+import android.content.ContentResolver
 import android.app.Activity
 import android.app.AlertDialog
 import android.app.Notification
@@ -321,7 +323,28 @@ object Files {
             "DropRelay", arrayOf(mimeOf(shownName(items[0]))), ClipData.Item(uris[0]),
         )
         uris.drop(1).forEach { clip.addItem(ClipData.Item(it)) }
+        // It came from another device: Android 13+ treats such copies as remote, which keeps its preview from pulling on it.
+        clip.description.extras = android.os.PersistableBundle().apply { putBoolean("android.content.extra.IS_REMOTE_DEVICE", true) }
         runCatching { clipboard.setPrimaryClip(clip) }
+        askAboutCopy(batch)
+    }
+
+    @Volatile private var copyPrompt: String? = null
+
+    /** A copy from the Mac: offer to save it now, in Downloads or a folder picked here. Not now leaves it on the clipboard. */
+    private fun askAboutCopy(batch: Shelf) {
+        Confirm.dismiss(copyPrompt)
+        thread(name = "droprelay-copy") {
+            val saved = Relay.state.value.saveFolder?.let(Uri::parse)
+            val (choice, folder) = Confirm.choose(
+                "Receive ${describe(batch.items)} from ${batch.from}?",
+                "Save it now, or choose Not now and paste it in a file manager.",
+                yes = "Save to ${folderName(saved)}", no = "Not now", other = "Choose folder", seconds = 300,
+            ) { copyPrompt = it }
+            if (choice == Confirm.NO || shelf !== batch) return@thread
+            save(batch.id, batch.items, if (choice == Confirm.OTHER) folder else saved)
+            if (shelf === batch) forgetShelf(clear = true)
+        }
     }
 
     /** A folder arrives as a zip, so it's called one. */
@@ -333,6 +356,7 @@ object Files {
     /** Something else was copied, or it was pasted: the offer is no longer on the clipboard. */
     fun forgetShelf(clear: Boolean = false) {
         shelf = null
+        Confirm.dismiss(copyPrompt)
         Relay.setFiles(null)
         if (clear) {
             ownAt = System.currentTimeMillis()
@@ -382,29 +406,34 @@ object Files {
                 items.forEach { Relay.link?.send(Wire("deny", id = id, item = it.id, err = "${Relay.deviceName} declined.")) }
                 return@thread
             }
-            Relay.note("Receiving ${describe(items)}…")
-            for (item in items) {
-                val name = shownName(item)
-                val (target, finish) = createTarget(name) ?: return@thread Relay.note("Couldn't save $name.")
-                val error = runCatching { app.contentResolver.openOutputStream(target)!!.use { fetch(id, item, it) } }.getOrElse { "Couldn't save $name." }
-                if (error != null) {
-                    runCatching { android.provider.DocumentsContract.deleteDocument(app.contentResolver, target) }.onFailure { app.contentResolver.delete(target, null, null) }
-                    return@thread Relay.note(error)
-                }
-                finish()
-            }
-            Relay.note("Saved ${describe(items)} in ${folderName()}")
+            save(id, items, Relay.state.value.saveFolder?.let(Uri::parse))
         }
     }
 
-    private fun folderName(): String {
-        val tree = Relay.state.value.saveFolder?.let(Uri::parse) ?: return "Downloads › DropRelay"
+    /** Fetches each item into [tree] (a folder picked with the system picker), or Downloads › DropRelay. Blocks. */
+    private fun save(id: String, items: List<Item>, tree: Uri?) {
+        Relay.note("Receiving ${describe(items)}…")
+        for (item in items) {
+            val name = shownName(item)
+            val (target, finish) = createTarget(name, tree) ?: return Relay.note("Couldn't save $name.")
+            val error = runCatching { app.contentResolver.openOutputStream(target)!!.use { fetch(id, item, it) } }.getOrElse { "Couldn't save $name." }
+            if (error != null) {
+                runCatching { android.provider.DocumentsContract.deleteDocument(app.contentResolver, target) }.onFailure { app.contentResolver.delete(target, null, null) }
+                return Relay.note(error)
+            }
+            finish()
+        }
+        Relay.note("Saved ${describe(items)} in ${folderName(tree)}")
+    }
+
+    private fun folderName(tree: Uri? = Relay.state.value.saveFolder?.let(Uri::parse)): String {
+        tree ?: return "Downloads › DropRelay"
         return android.provider.DocumentsContract.getTreeDocumentId(tree).substringAfter(':').ifEmpty { "the chosen folder" }
     }
 
-    /** Somewhere to write a file: the chosen folder, or Downloads › DropRelay. Returns its URI, and what to call when it's complete. */
-    private fun createTarget(name: String): Pair<Uri, () -> Unit>? {
-        Relay.state.value.saveFolder?.let(Uri::parse)?.let { tree ->
+    /** Somewhere to write a file: [tree], or Downloads › DropRelay. Returns its URI, and what to call when it's complete. */
+    private fun createTarget(name: String, tree: Uri?): Pair<Uri, () -> Unit>? {
+        tree?.let { tree ->
             val parent = android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, android.provider.DocumentsContract.getTreeDocumentId(tree))
             val uri = runCatching { android.provider.DocumentsContract.createDocument(app.contentResolver, parent, mimeOf(name), name) }.getOrNull()
             if (uri != null) return uri to {}
@@ -440,8 +469,16 @@ class DropProvider : ContentProvider() {
         }
     }
 
+    // Android's clipboard preview opens what's copied to draw a thumbnail. That isn't a paste: it mustn't ask, fetch or
+    // use up the one paste, and making it wait on the question hangs System UI. So previews and System UI get nothing.
+    override fun openTypedAssetFile(uri: Uri, mimeTypeFilter: String, opts: Bundle?): AssetFileDescriptor? {
+        if (opts?.containsKey(ContentResolver.EXTRA_SIZE) == true) throw FileNotFoundException("No previews")
+        return super.openTypedAssetFile(uri, mimeTypeFilter, opts)
+    }
+
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
         if (mode != "r") throw FileNotFoundException("Read only")
+        if (callingPackage == "com.android.systemui") throw FileNotFoundException("No previews")
         val (batch, item) = find(uri) ?: throw FileNotFoundException("No longer available")
         return Files.open(batch, item)
     }
@@ -453,72 +490,120 @@ class DropProvider : ContentProvider() {
 
 /** "Receive photo.jpg (4 MB) from Mac?" Accept with A (or Enter), decline with B. Also a notification, for when the screen can't open. */
 object Confirm {
-    class Pending(val text: String, val detail: String?) { val answer = CompletableFuture<Boolean>() }
+    const val NO = 0
+    const val YES = 1
+    const val OTHER = 2
+
+    class Pending(val text: String, val detail: String?, val yes: String, val no: String, val other: String?) {
+        val answer = CompletableFuture<Int>()
+        /** For [OTHER]: the folder picked. */
+        @Volatile var folder: Uri? = null
+    }
 
     private val pending = ConcurrentHashMap<String, Pending>()
     private const val CHANNEL = "incoming"
 
     fun get(id: String) = pending[id]
-    fun answer(id: String, yes: Boolean) { pending[id]?.answer?.complete(yes) }
+    fun answer(id: String, choice: Int) { pending[id]?.answer?.complete(choice) }
+    /** Takes a question away unanswered, which counts as no. */
+    fun dismiss(id: String?) { id?.let { answer(it, NO) } }
 
-    /** Blocks until answered, or a minute passes (which counts as no). Not for the main thread. */
-    fun ask(text: String, detail: String?): Boolean {
+    /** Yes or no. Blocks until answered, or a minute passes (which counts as no). Not for the main thread. */
+    fun ask(text: String, detail: String?): Boolean = choose(text, detail, "Accept", "Decline", null).first == YES
+
+    /** Up to three answers, the third picking a folder. Blocks until answered or [seconds] pass (no). Not for the main thread. */
+    fun choose(text: String, detail: String?, yes: String, no: String, other: String?, seconds: Long = 60, onId: (String) -> Unit = {}): Pair<Int, Uri?> {
         val app = Files.app
         val id = UUID.randomUUID().toString()
-        val p = Pending(text, detail).also { pending[id] = it }
+        val p = Pending(text, detail, yes, no, other).also { pending[id] = it }
+        onId(id)
         val notifications = app.getSystemService(NotificationManager::class.java)
         notifications.createNotificationChannel(NotificationChannel(CHANNEL, "Incoming files", NotificationManager.IMPORTANCE_HIGH))
         val open = Intent(app, ConfirmActivity::class.java).putExtra("id", id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        fun reply(yes: Boolean) = PendingIntent.getBroadcast(
-            app, id.hashCode() + if (yes) 1 else 2,
-            Intent(app, ConfirmReceiver::class.java).putExtra("id", id).putExtra("yes", yes), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        fun reply(choice: Int) = PendingIntent.getBroadcast(
+            app, id.hashCode() + choice + 1,
+            Intent(app, ConfirmReceiver::class.java).putExtra("id", id).putExtra("choice", choice), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        notifications.notify(
-            id.hashCode(),
-            Notification.Builder(app, CHANNEL).setSmallIcon(R.drawable.ic_stat).setContentTitle(text).setContentText(detail ?: "Tap to answer")
-                .setContentIntent(PendingIntent.getActivity(app, id.hashCode(), open, PendingIntent.FLAG_IMMUTABLE))
-                .addAction(Notification.Action.Builder(null, "Accept", reply(true)).build())
-                .addAction(Notification.Action.Builder(null, "Decline", reply(false)).build())
-                .setAutoCancel(true).setCategory(Notification.CATEGORY_CALL).build(),
-        )
+        val note = Notification.Builder(app, CHANNEL).setSmallIcon(R.drawable.ic_stat).setContentTitle(text).setContentText(detail ?: "Tap to answer")
+            .setContentIntent(PendingIntent.getActivity(app, id.hashCode(), open, PendingIntent.FLAG_IMMUTABLE))
+            .addAction(Notification.Action.Builder(null, yes, reply(YES)).build())
+        if (other != null) {
+            val pick = Intent(open).putExtra("pick", true)
+            note.addAction(Notification.Action.Builder(null, other, PendingIntent.getActivity(app, id.hashCode() + 7, pick, PendingIntent.FLAG_IMMUTABLE)).build())
+        }
+        note.addAction(Notification.Action.Builder(null, no, reply(NO)).build())
+        notifications.notify(id.hashCode(), note.setAutoCancel(true).setCategory(Notification.CATEGORY_CALL).build())
         runCatching { app.startActivity(open) }
-        val yes = runCatching { p.answer.get(60, TimeUnit.SECONDS) }.getOrDefault(false)
-        p.answer.complete(false)
+        val choice = runCatching { p.answer.get(seconds, TimeUnit.SECONDS) }.getOrDefault(NO)
+        p.answer.complete(NO)
         pending.remove(id)
         notifications.cancel(id.hashCode())
-        return yes
+        return choice to p.folder
     }
 }
 
 class ConfirmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        Confirm.answer(intent.getStringExtra("id") ?: return, intent.getBooleanExtra("yes", false))
+        Confirm.answer(intent.getStringExtra("id") ?: return, intent.getIntExtra("choice", Confirm.NO))
     }
 }
 
 class ConfirmActivity : Activity() {
+    private var id: String? = null
+    private var dialog: AlertDialog? = null
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         val id = intent.getStringExtra("id")
         val p = id?.let(Confirm::get)
         if (id == null || p == null) { finish(); return }
-        val dialog = AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
+        this.id = id
+        p.answer.whenComplete { _, _ -> runOnUiThread { runCatching { dialog?.dismiss() }; finish() } }
+        if (savedInstanceState != null) return
+        if (intent.getBooleanExtra("pick", false) && p.other != null) pick(p) else show(p)
+    }
+
+    private fun show(p: Confirm.Pending) {
+        val id = id ?: return
+        val keys = "A  ${p.yes}" + (p.other?.let { "\nX  $it" } ?: "") + "\nB  ${p.no}"
+        val builder = AlertDialog.Builder(this, android.R.style.Theme_Material_Dialog_Alert)
             .setTitle(p.text)
-            .setMessage((p.detail ?: "") + (if (p.detail != null) "\n\n" else "") + "A  Accept     B  Decline")
+            .setMessage((p.detail ?: "") + (if (p.detail != null) "\n\n" else "") + keys)
             .setCancelable(false)
-            .setPositiveButton("Accept") { _, _ -> Confirm.answer(id, true) }
-            .setNegativeButton("Decline") { _, _ -> Confirm.answer(id, false) }
-            .create()
-        dialog.setOnKeyListener { _, key, event ->
+            .setPositiveButton(p.yes) { _, _ -> Confirm.answer(id, Confirm.YES) }
+            .setNegativeButton(p.no) { _, _ -> Confirm.answer(id, Confirm.NO) }
+        if (p.other != null) builder.setNeutralButton(p.other) { _, _ -> pick(p) }
+        val d = builder.create()
+        d.setOnKeyListener { _, key, event ->
             if (event.action != KeyEvent.ACTION_UP) return@setOnKeyListener false
             when (key) {
-                KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_ENTER -> { Confirm.answer(id, true); true }
-                KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BACK -> { Confirm.answer(id, false); true }
+                KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_ENTER -> { Confirm.answer(id, Confirm.YES); true }
+                KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BACK -> { Confirm.answer(id, Confirm.NO); true }
+                KeyEvent.KEYCODE_BUTTON_X -> if (p.other != null) { d.dismiss(); pick(p); true } else false
                 else -> false
             }
         }
-        dialog.show()
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).requestFocus()
-        p.answer.whenComplete { _, _ -> runOnUiThread { runCatching { dialog.dismiss() }; finish() } }
+        dialog = d
+        d.show()
+        d.getButton(AlertDialog.BUTTON_POSITIVE).requestFocus()
     }
+
+    /** The system's folder picker. Cancelled: back to the question. */
+    private fun pick(p: Confirm.Pending) {
+        runCatching { startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), PICK) }.onFailure { show(p) }
+    }
+
+    @Deprecated("Activity result")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        val id = id ?: return finish()
+        val p = Confirm.get(id) ?: return finish()
+        val folder = data?.data
+        if (requestCode == PICK && resultCode == RESULT_OK && folder != null) {
+            p.folder = folder
+            Confirm.answer(id, Confirm.OTHER)
+        } else show(p)
+    }
+
+    private companion object { const val PICK = 1 }
 }

@@ -208,6 +208,21 @@ private fun Options(s: UiState, vm: MainViewModel) {
         }
     }
     if (s.relay.autoSend && !s.relay.autoReady) Option("") { Choice("Finish setting up", false, Modifier.weight(1f)) { vm.show(Overlay.AutoSetup) } }
+    // How copies are noticed, and whether that's working: so the Thor's root-service watcher can be seen to run, or not.
+    if (s.relay.autoReady) {
+        LaunchedEffect(s.relay.watch) {
+            if (s.relay.watch?.startsWith("Watching") == true) {
+                val running = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { ThorRoot.copyWatchRunning(context) }
+                if (running == false) Relay.setWatch("The copy watcher on the Thor stopped. Retry to start it again.", false)
+            }
+        }
+        s.relay.watch?.let { w ->
+            val seen = if (!s.relay.watchOk) "" else if (s.relay.lastNoticed > 0)
+                " Last copy noticed ${android.text.format.DateUtils.getRelativeTimeSpanString(s.relay.lastNoticed)}." else " No copy noticed yet."
+            Option("") { Label((if (!s.relay.watchOk) "✗ " else if (w.startsWith("Watching")) "✓ " else "") + w + "." .takeIf { !w.endsWith(".") && !w.endsWith("…") }.orEmpty() + seen, Modifier.weight(1f), if (s.relay.watchOk) Muted else Ink, size = 12, lines = 5) }
+            if (!s.relay.watchOk) Option("") { Choice("Retry", false, Modifier.weight(1f)) { Relay.restartWatch() } }
+        }
+    }
     if (s.screens.hasSecond) Option("Screens") {
         Choice("One", !s.screens.useSecond, Modifier.weight(1f)) { vm.setUseSecond(false) }
         Choice("Two", s.screens.useSecond, Modifier.weight(1f)) { vm.setUseSecond(true) }
