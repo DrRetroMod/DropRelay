@@ -121,8 +121,8 @@ object ThorRoot {
               /Window #/ { t = ""; k = ""; x = "" }
               /mDisplayId=/ { split(${'$'}1, a, "="); x = a[2] }
               / package=/ { k = ${'$'}0; sub(/.* package=/, "", k); sub(/ .*/, "", k) }
-              / ty=/ { t = ${'$'}0; sub(/.* ty=/, "", t); sub(/ .*/, "", t) }
-              /isVisible=true/ { if (x == d && t == "APPLICATION_OVERLAY" && k != "${context.packageName}") print k }' | sort -u | tr '\n' ',')
+              / ty=/ { t = ${'$'}0; sub(/.* ty=/, "", t); sub(/ .*/, "", t); f = (${'$'}0 ~ /\(fillxfill\)/) }
+              /isVisible=true/ { if (x == d && f && (t == "APPLICATION_OVERLAY" || t == "ACCESSIBILITY_OVERLAY") && k != "${context.packageName}") print k }' | sort -u | tr '\n' ',')
             echo "lights=${'$'}l panels=${'$'}p cover=${'$'}c"
             """.trimIndent() + "\n",
         )
@@ -152,7 +152,7 @@ object ThorRoot {
             while (System.currentTimeMillis() < until) { if (read()?.off == false) return true; Thread.sleep(200) }
             return false
         }
-        if (first.off || force) run {
+        if (first.off || (force && first.covers.isEmpty())) run {
             // AYN's own "bottom screen off". A write can be lost while another app is using the service: tried twice.
             for (attempt in 1..2) {
                 if (screenMode(context) != 1) break
@@ -173,13 +173,27 @@ object ThorRoot {
         if (now.off) return "Couldn't turn the Thor's bottom screen on ($now). Tap it to wake it."
         // Lit, but another app's window is over it: its black screen, most likely. DropRelay can't take another app's
         // window away, so it says which app it is.
-        if (now.covers.isNotEmpty()) {
-            val names = now.covers.joinToString(" and ") { pkg ->
-                runCatching { context.packageManager.run { getApplicationLabel(getApplicationInfo(pkg, 0)).toString() } }.getOrDefault(pkg)
-            }
-            return "The bottom screen is on, but $names is covering it, most likely with its black screen. Tap the bottom screen to wake it, or turn off that black screen or auto-off in $names."
+        if (now.covers.isEmpty()) return null
+        val names = now.covers.joinToString(" and ") { pkg ->
+            runCatching { context.packageManager.run { getApplicationLabel(getApplicationInfo(pkg, 0)).toString() } }.getOrDefault(pkg)
         }
-        null
+        val wayfinder = now.covers.any { it.contains("wayfinder", ignoreCase = true) }
+        // A black cover (Thor Wayfinder's black screen and its auto-off work this way) goes when it's touched, so
+        // DropRelay touches it: once, then twice quickly, for a cover set to wake only on a double tap. Only while a
+        // cover is there, which takes the touch, so nothing underneath is pressed. A corner, in case.
+        bottom()?.let { d ->
+            run("input -d ${d.displayId} tap 8 8")
+            Thread.sleep(700)
+            if (read()?.covers?.isNotEmpty() == true) {
+                run("input -d ${d.displayId} tap 8 8 & sleep 0.2; input -d ${d.displayId} tap 8 8; wait")
+                Thread.sleep(700)
+            }
+        }
+        val woke = read()?.covers?.isEmpty() == true
+        val keep = if (wayfinder) "To keep it on while DropRelay is open, set DropRelay's bottom-screen rule to Keep on in Wayfinder, or turn off its auto-off when the bottom screen is unused."
+            else "To keep it on, turn off that black screen or auto-off in $names."
+        if (woke) "$names had blacked out the bottom screen, so DropRelay woke it. $keep"
+        else "$names is covering the bottom screen with its black screen. Tap the bottom screen to wake it. $keep"
     }.getOrElse { Log.w(TAG, "bottom screen: ${it.javaClass.simpleName}"); null }
 
     /** The Thor's bottom screen: its display other than the main one. */
