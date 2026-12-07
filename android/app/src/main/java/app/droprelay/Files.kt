@@ -299,6 +299,7 @@ object Files {
                         next++
                         active = System.currentTimeMillis()
                         link.send(Wire("ack", id = batch, item = item.id, seq = w.seq))
+                        Sending.progress(batch, item.id, got)
                         if (w.last == true) {
                             if (!item.dir && got != item.size) return "The file arrived incomplete."
                             if (w.sum != null && w.sum != hash.digest().hex()) return "The copy was damaged on the way. Try again."
@@ -332,6 +333,14 @@ object Files {
             "cancel" -> serving[key]?.let { it.cancelled = true; it.permits.release(WINDOW); serving.remove(key); w.id?.let { b -> Sending.failed(b, "Stopped on ${Relay.state.value.macLabel}") } }
             "chunk" -> downloads[key]?.put(w)
             "deny" -> downloads[key]?.put(w) ?: run { w.err?.let(Relay::note); w.id?.let { Sending.failed(it, w.err ?: "${Relay.state.value.macLabel} didn't take it.") } }
+        }
+    }
+
+    /** Cancel on the progress card while receiving: each file still coming stops, and the Mac is told. */
+    fun cancelReceive(batch: String) {
+        downloads.filterKeys { it.startsWith("$batch/") }.forEach { (key, queue) ->
+            Relay.link?.send(Wire("cancel", id = batch, item = key.substringAfter('/')))
+            queue.put(Wire("deny", err = "Cancelled"))
         }
     }
 
@@ -423,6 +432,7 @@ object Files {
                     throw FileNotFoundException("Declined")
                 }
                 batch.approved = true
+                Sending.receiving(batch.id, batch.items, batch.from, null)
             }
         }
         val pipe = ParcelFileDescriptor.createReliablePipe()
@@ -432,9 +442,11 @@ object Files {
             if (error == null) {
                 runCatching { out.close() }
                 val all = synchronized(batch) { batch.done.add(item.id); batch.done.size == batch.items.size }
+                Sending.itemDone(batch.id, item.id)
                 if (all) consumed(batch)
             } else {
                 synchronized(batch) { batch.started.remove(item.id) }
+                Sending.failed(batch.id, error)
                 runCatching { pipe[1].closeWithError(error) }
                 Relay.note(error)
             }
@@ -457,15 +469,18 @@ object Files {
     /** Fetches each item into [tree] (a folder picked with the system picker), or Downloads. Blocks. */
     private fun save(id: String, items: List<Item>, tree: Uri?) {
         Relay.note("Receiving ${describe(items)}…")
+        Sending.receiving(id, items, Relay.state.value.macLabel, folderName(tree))
         for (item in items) {
             val name = shownName(item)
-            val (target, finish) = createTarget(name, tree) ?: return Relay.note("Couldn't save $name.")
+            val (target, finish) = createTarget(name, tree) ?: return "Couldn't save $name.".let { Sending.failed(id, it); Relay.note(it) }
             val error = runCatching { app.contentResolver.openOutputStream(target)!!.use { fetch(id, item, it) } }.getOrElse { "Couldn't save $name." }
             if (error != null) {
                 runCatching { android.provider.DocumentsContract.deleteDocument(app.contentResolver, target) }.onFailure { app.contentResolver.delete(target, null, null) }
+                Sending.failed(id, error)
                 return Relay.note(error)
             }
             finish()
+            Sending.itemDone(id, item.id)
         }
         Relay.note("Saved ${describe(items)} in ${folderName(tree)}")
     }

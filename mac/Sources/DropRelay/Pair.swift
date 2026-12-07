@@ -23,6 +23,8 @@ enum PairWindow {
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
     }
+
+    static func close() { window?.orderOut(nil) }
 }
 
 struct PairView: View {
@@ -32,7 +34,8 @@ struct PairView: View {
 
     var body: some View {
         Group {
-            if let request = relay.request { RequestView(request: request) } else { codeView }
+            if let device = relay.justPaired { PairedView(device: device) }
+            else if let request = relay.request { RequestView(request: request) } else { codeView }
         }
         .padding(24)
         .frame(width: 360)
@@ -42,6 +45,7 @@ struct PairView: View {
         .id(look.palette)
         .onChange(of: look.palette) { NSApp.windows.first { $0.title == "Pair a device" }?.backgroundColor = NSColor(Theme.ground) }
         .animation(.easeOut(duration: 0.2), value: relay.request?.id)
+        .animation(.easeOut(duration: 0.2), value: relay.justPaired)
     }
 
     private var codeView: some View {
@@ -99,6 +103,21 @@ struct PairView: View {
                 }
             }
         }
+    }
+}
+
+/// Just paired: said for a moment before the window closes, rather than showing the QR code again.
+private struct PairedView: View {
+    let device: String
+
+    var body: some View {
+        VStack(spacing: 14) {
+            Image(systemName: "checkmark.circle.fill").font(.system(size: 46)).foregroundStyle(Theme.android)
+            Text("Paired with \(device)").font(.system(size: 18, weight: .semibold)).lineLimit(2).multilineTextAlignment(.center)
+            Text("Copies now go both ways.").font(.system(size: 13)).foregroundStyle(Theme.muted)
+        }
+        .padding(.vertical, 30)
+        .frame(maxWidth: .infinity)
     }
 }
 

@@ -143,6 +143,9 @@ object Relay {
         Vault.save(app, pairing.link)
         _state.update { it.copy(pairing = pairing, link = LinkState.SEARCHING, macName = null, problem = null) }
         RelayService.start(app)
+        android.os.Handler(android.os.Looper.getMainLooper()).post {
+            android.widget.Toast.makeText(app, "Paired with ${pairing.name}", android.widget.Toast.LENGTH_SHORT).show()
+        }
     }
 
     /** The Mac gave this device a key of its own. Reconnects with it. */

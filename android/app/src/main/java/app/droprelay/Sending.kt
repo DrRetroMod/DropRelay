@@ -32,7 +32,8 @@ import androidx.compose.ui.graphics.toArgb
 object Sending {
     private enum class Step { READY, WAITING, SENDING, SENT, FAILED }
 
-    private class Batch(val id: String, val title: String, val push: Boolean) {
+    /** [from]: set when the Mac is sending to this device, and [where] says where it's being saved. */
+    private class Batch(val id: String, val title: String, val push: Boolean, val from: String? = null, val where: String? = null) {
         @Volatile var step = Step.READY
         @Volatile var total = -1L
         @Volatile var staged = 0L
@@ -103,7 +104,24 @@ object Sending {
         if (b.push) show()
     }
 
-    /** The Mac confirmed [bytes] of [item] so far. */
+    /** The Mac is sending [items] here, to be saved in [where] (null: pasted into another app). Shown unless a send of
+     *  this device's own is showing. */
+    fun receiving(batch: String, items: List<Item>, from: String, where: String?) {
+        current?.let { c -> if (c.id == batch || (c.step != Step.SENT && c.step != Step.FAILED)) return }
+        val title = if (items.size == 1) Files.shownName(items[0]) else "${items.size} files"
+        val b = Batch(batch, title, push = true, from = from, where = where)
+        synchronized(b) { items.forEach { b.items[it.id] = it.size } }
+        b.total = items.sumOf { it.size.coerceAtLeast(0) }
+        b.step = Step.SENDING
+        current = b
+        hidden = false
+        main.removeCallbacks(clear)
+        main.removeCallbacks(dropOffer)
+        main.post { offer = null }
+        show()
+    }
+
+    /** The Mac confirmed [bytes] of [item] so far (or, when receiving, this device has [bytes] of it). */
     fun progress(batch: String, item: String, bytes: Long) = on(batch) { b ->
         synchronized(b) { b.sent[item] = bytes }
         if (b.step != Step.SENDING) { b.step = Step.SENDING; show() } else show(soon = true)
@@ -150,6 +168,14 @@ object Sending {
         val sent = synchronized(b) { b.sent.values.sum() }
         fun of(done: Long, total: Long) = if (total > 0) "${sizeText(done)} of ${sizeText(total)}" else sizeText(done)
         fun pct(done: Long, total: Long) = if (total > 0) ((done * 100) / total).toInt().coerceIn(0, 100) else null
+        b.from?.let { from ->
+            val p = pct(sent, b.total)
+            return when (b.step) {
+                Step.SENT -> Look("Received ${b.title}", (if (b.total > 0) sizeText(b.total) + " · " else "") + (b.where?.let { "Saved in $it" } ?: "Pasted"), 100, false, true)
+                Step.FAILED -> Look("Didn't receive ${b.title}", b.why ?: "It stopped.", null, false, true)
+                else -> Look("Receiving ${b.title}", "From $from · " + of(sent, b.total) + (p?.let { " · $it%" } ?: ""), p, p == null, false)
+            }
+        }
         return when (b.step) {
             Step.READY -> Look("Sending ${b.title}", "To $mac · getting it ready… ${of(b.staged, b.total)}", pct(b.staged, b.total), b.total <= 0, false)
             Step.WAITING -> Look("Sending ${b.title}", "Waiting for $mac to accept", null, true, false)
@@ -194,7 +220,7 @@ object Sending {
     private fun cancel() {
         val b = current ?: return
         if (b.step == Step.SENT || b.step == Step.FAILED) return finish()
-        Files.cancelSend(b.id)
+        if (b.from != null) Files.cancelReceive(b.id) else Files.cancelSend(b.id)
         failed(b.id, "Cancelled")
     }
 
