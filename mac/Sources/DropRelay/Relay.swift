@@ -85,6 +85,11 @@ final class Relay: ObservableObject {
         watcher.onImage = { [weak self] png in self?.copiedImage(png) }
         watcher.onForeign = { [weak self] in self?.shelf = nil }
         transfers.send = { [weak self] wire, id in DispatchQueue.main.async { self?.sendToConnection(wire, id) } }
+        transfers.deviceName = { [weak self] id in self?.peers[id]?.name ?? "your device" }
+        TransferCard.shared.onCancel = { [weak self] job in
+            guard let self else { return }
+            if job.incoming { transfers.cancelDownloads(job.id) } else { transfers.stopServing(job.id, why: "Cancelled on \(name)") }
+        }
         watcher.start()
         // The paste-triggered receive (Dav.swift). Turn it off with: defaults write app.droprelay.mac davPaste -bool false
         // Without it, or if its mount can't be made, files are fetched when the offer is accepted.
@@ -291,6 +296,7 @@ final class Relay: ObservableObject {
             shelf?.discard()
             shelf = nil
             activity = "Receiving \(describe(items))…"
+            TransferCard.shared.start(id, items: items, device: from, incoming: true)
             DispatchQueue.global().async { [self] in
                 var urls: [URL] = []
                 var failure: String?
@@ -323,6 +329,7 @@ final class Relay: ObservableObject {
 
     private func receive(_ items: [WireItem], batch: String, from peer: UUID, into folder: URL? = nil, quiet: Bool = false) {
         activity = "Receiving \(describe(items))…"
+        TransferCard.shared.start(batch, items: items, device: peers[peer]?.name ?? "your device", incoming: true)
         DispatchQueue.global().async { [self] in
             var saved: [URL] = []
             var failure: String?

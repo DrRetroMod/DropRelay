@@ -96,6 +96,12 @@ final class Outbox {
         return (id, items)
     }
 
+    /// Everything in one offer, for the progress card.
+    func items(batch: String) -> [WireItem] {
+        lock.lock(); defer { lock.unlock() }
+        return batches.first { $0.id == batch }?.entries.values.map(\.item) ?? []
+    }
+
     func entry(batch: String, item: String) -> Entry? {
         lock.lock(); defer { lock.unlock() }
         return batches.first { $0.id == batch }?.entries[item]
@@ -130,13 +136,19 @@ final class Transfers {
     let outbox = Outbox()
     /// Sends a message to one connection. Set by `Relay`.
     var send: ((Wire, UUID) -> Void)?
+    /// What a connection's device is called, for the progress card. Set by `Relay`.
+    var deviceName: ((UUID) -> String)?
+    private let card = TransferCard.shared
 
     private final class Serving {
         let peer: UUID
         let cond = NSCondition()
         var acked = 0
         var cancelled = false
-        init(peer: UUID) { self.peer = peer }
+        /// How much is being sent (a folder's zip, once made), and the last chunk's number once it's gone.
+        var size: Int64
+        var lastSeq = -1
+        init(peer: UUID, size: Int64) { self.peer = peer; self.size = size }
     }
 
     private final class Download {
@@ -168,12 +180,15 @@ final class Transfers {
             return
         }
         let key = "\(batch)/\(item)"
-        let state = Serving(peer: peer)
+        let state = Serving(peer: peer, size: entry.item.size)
         lock.lock(); serving[key] = state; lock.unlock()
+        card.start(batch, items: outbox.items(batch: batch), device: deviceName?(peer) ?? "your device", incoming: false)
         Thread.detachNewThread { [self] in
             var scratch: URL?
+            var sentAll = false
             defer {
-                lock.lock(); serving[key] = nil; lock.unlock()
+                // Once all of it has gone, it waits for the last acknowledgement (see `ack`).
+                if !sentAll { lock.lock(); serving[key] = nil; lock.unlock() }
                 if let scratch { try? FileManager.default.removeItem(at: scratch) }
             }
             do {
@@ -184,6 +199,9 @@ final class Transfers {
                     scratch = folder
                     source = folder.appendingPathComponent("folder.zip")
                     try Transfers.run("/usr/bin/ditto", ["-c", "-k", "--sequesterRsrc", entry.url.path, source.path])
+                    if let size = (try? FileManager.default.attributesOfItem(atPath: source.path)[.size]) as? Int64 {
+                        state.cond.lock(); state.size = size; state.cond.unlock()
+                    }
                 }
                 let handle = try FileHandle(forReadingFrom: source)
                 defer { try? handle.close() }
@@ -202,30 +220,65 @@ final class Transfers {
                     let last = data.count < chunkSize
                     hasher.update(data: data)
                     let sum = last ? hasher.finalize().map { String(format: "%02x", $0) }.joined() : nil
+                    if last { state.cond.lock(); state.lastSeq = seq; state.cond.unlock(); sentAll = true }
                     send?(Wire(t: "chunk", id: batch, item: item, seq: seq, data: data.base64EncodedString(), last: last, sum: sum), peer)
                     if last { return }
                     seq += 1
                 }
             } catch {
                 send?(Wire(t: "deny", id: batch, item: item, err: "Couldn't read \(entry.item.name)."), peer)
+                card.failed(batch, why: "Couldn't read \(entry.item.name).")
             }
         }
     }
 
     func ack(_ wire: Wire) {
         guard let batch = wire.id, let item = wire.item, let seq = wire.seq else { return }
-        lock.lock(); let state = serving["\(batch)/\(item)"]; lock.unlock()
-        state?.cond.lock()
-        state?.acked = max(state?.acked ?? 0, seq + 1)
-        state?.cond.broadcast()
-        state?.cond.unlock()
+        let key = "\(batch)/\(item)"
+        lock.lock(); let state = serving[key]; lock.unlock()
+        guard let state else { return }
+        state.cond.lock()
+        state.acked = max(state.acked, seq + 1)
+        let bytes = min(Int64(state.acked) * Int64(chunkSize), state.size)
+        let all = state.lastSeq >= 0 && seq >= state.lastSeq
+        state.cond.broadcast()
+        state.cond.unlock()
+        card.progress(batch, item: item, bytes: bytes)
+        if all {
+            lock.lock(); serving[key] = nil; lock.unlock()
+            card.itemDone(batch, item: item)
+        }
+    }
+
+    /// Cancel on the Mac's card while sending: each file still going stops, and the device is told why.
+    func stopServing(_ batch: String, why: String) {
+        lock.lock()
+        let running = serving.filter { $0.key.hasPrefix("\(batch)/") }
+        running.keys.forEach { serving[$0] = nil }
+        lock.unlock()
+        for (key, state) in running {
+            state.cond.lock(); state.cancelled = true; state.cond.broadcast(); state.cond.unlock()
+            send?(Wire(t: "deny", id: batch, item: String(key.dropFirst(batch.count + 1)), err: why), state.peer)
+        }
+    }
+
+    /// Cancel on the Mac's card while receiving: each file still coming stops, and the device is told.
+    func cancelDownloads(_ batch: String) {
+        lock.lock(); let running = downloads.filter { $0.key.hasPrefix("\(batch)/") }; lock.unlock()
+        for (key, download) in running {
+            send?(Wire(t: "cancel", id: batch, item: String(key.dropFirst(batch.count + 1))), download.peer)
+            finish(key, error: "Cancelled")
+        }
     }
 
     /// The other side gave up on this one.
     func cancel(_ wire: Wire) {
         guard let batch = wire.id, let item = wire.item else { return }
-        lock.lock(); let state = serving["\(batch)/\(item)"]; lock.unlock()
-        state?.cond.lock(); state?.cancelled = true; state?.cond.broadcast(); state?.cond.unlock()
+        let key = "\(batch)/\(item)"
+        lock.lock(); let state = serving[key]; serving[key] = nil; lock.unlock()
+        guard let state else { return }
+        state.cond.lock(); state.cancelled = true; state.cond.broadcast(); state.cond.unlock()
+        card.failed(batch, why: "Stopped on \(deviceName?(state.peer) ?? "the other device")")
     }
 
     // MARK: Fetching what another device offered
@@ -243,7 +296,7 @@ final class Transfers {
         lock.lock(); downloads[key] = download; lock.unlock()
         send?(Wire(t: "want", id: batch, item: item.id), peer)
         // The first chunk of a folder can take a while: the sender zips it first.
-        while download.finished.wait(timeout: .now() + 5) == .timedOut {
+        while download.finished.wait(timeout: .now() + 0.25) == .timedOut {
             let limit: TimeInterval = download.received == 0 ? 300 : 45
             if Date().timeIntervalSince(download.activity) > limit {
                 send?(Wire(t: "cancel", id: batch, item: item.id), peer)
@@ -251,13 +304,16 @@ final class Transfers {
                 break
             }
             progress?(download.received)
+            card.progress(batch, item: item.id, bytes: download.received)
         }
         lock.lock(); downloads[key] = nil; lock.unlock()
         try? download.handle?.close()
         if let error = download.error {
             try? FileManager.default.removeItem(at: folder)
+            card.failed(batch, why: error)
             return .failure(TransferError(text: error))
         }
+        card.itemDone(batch, item: item.id)
         return .success(file)
     }
 
@@ -306,10 +362,12 @@ final class Transfers {
     func peerClosed(_ peer: UUID) {
         lock.lock()
         let keys = downloads.filter { $0.value.peer == peer }.map(\.key)
-        let servers = serving.values.filter { $0.peer == peer }
+        let servers = serving.filter { $0.value.peer == peer }
+        servers.keys.forEach { serving[$0] = nil }
         lock.unlock()
+        for key in servers.keys { card.failed(String(key.prefix { $0 != "/" }), why: "The connection to the other device ended.") }
         keys.forEach { finish($0, error: "The connection to the other device ended.") }
-        for server in servers { server.cond.lock(); server.cancelled = true; server.cond.broadcast(); server.cond.unlock() }
+        for server in servers.values { server.cond.lock(); server.cancelled = true; server.cond.broadcast(); server.cond.unlock() }
     }
 
     static func run(_ tool: String, _ arguments: [String]) throws {

@@ -60,6 +60,15 @@ class DebugHook : BroadcastReceiver() {
                         for (i in 1..40) { Sending.progress(batch, "one", size * i / 40); Thread.sleep(intent.getLongExtra("step", 150)) }
                         if (intent.getBooleanExtra("fail", false)) Sending.failed(batch, "The transfer stalled.") else Sending.itemDone(batch, "one")
                     }
+                    // Copy to "Mac" without sending: what would go is kept in files/mac-test and listed.
+                    "macfolder" -> MacFolder.sendForTest = { uris, folders ->
+                        val out = File(context.filesDir, "mac-test").apply { deleteRecursively(); mkdirs() }
+                        for (uri in uris) {
+                            val f = File(uri.path!!)
+                            f.copyTo(File(out, f.name))
+                            Log.i("DropTest", "macfolder: ${f.name} ${f.length()} bytes" + (folders[uri]?.let { " folder=$it" } ?: ""))
+                        }
+                    }
                     // Two-screen screenshots without a Thor: the "other screen" is a plain coloured picture.
                     "fakeroot" -> Screenshots.captureForTest = { _, file ->
                         val b = android.graphics.Bitmap.createBitmap(720, 480, android.graphics.Bitmap.Config.ARGB_8888)
