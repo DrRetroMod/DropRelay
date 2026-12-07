@@ -105,22 +105,36 @@ object Files {
             val batch = UUID.randomUUID().toString()
             val folder = File(app.cacheDir, "out/$batch").apply { mkdirs() }
             val sources = LinkedHashMap<String, Source>()
-            for (uri in uris.take(200)) {
-                if (uri.authority == AUTHORITY) continue
-                val (name, size) = describe(uri)
+            val found = uris.take(200).filter { it.authority != AUTHORITY }.map { it to describe(it) }
+            Sending.starting(batch, found.map { it.second.first }, push)
+            val total = found.sumOf { it.second.second.coerceAtLeast(0) }.takeIf { found.all { f -> f.second.second >= 0 } } ?: -1L
+            var staged = 0L
+            for ((uri, described) in found) {
+                val (name, size) = described
                 val id = UUID.randomUUID().toString()
                 // Unknown size: copy it now too, since an offer has to say how big it is.
                 if (push || size !in 0..Long.MAX_VALUE || size <= EAGER) {
                     val file = File(folder, id)
                     val copied = runCatching {
-                        app.contentResolver.openInputStream(uri)!!.use { input -> file.outputStream().use { input.copyTo(it) } }
+                        app.contentResolver.openInputStream(uri)!!.use { input ->
+                            file.outputStream().use { out ->
+                                val buffer = ByteArray(256 * 1024)
+                                while (true) {
+                                    val n = input.read(buffer)
+                                    if (n < 0) break
+                                    out.write(buffer, 0, n)
+                                    staged += n
+                                    Sending.staged(batch, staged, total)
+                                }
+                            }
+                        }
                     }.isSuccess
                     if (copied) sources[id] = Source(Item(id, name, file.length(), false), file, null)
                 } else {
                     sources[id] = Source(Item(id, name, size.coerceAtLeast(0), false), null, uri)
                 }
             }
-            if (sources.isEmpty()) return@thread done("Couldn't read that")
+            if (sources.isEmpty()) { Sending.failed(batch, "Couldn't read it"); return@thread done("Couldn't read that") }
             withdraw()
             synchronized(outgoing) {
                 outgoing[batch] = sources
@@ -132,6 +146,7 @@ object Files {
             }
             if (!push) offered = batch
             val items = sources.values.map { it.item }
+            Sending.offered(batch, items)
             link.send(Wire("offer", id = batch, name = Relay.deviceName, items = items, push = push))
             done(if (push) "Asked $mac to receive ${describe(items)}" else "Ready to paste on $mac: ${describe(items)}")
         }
@@ -171,7 +186,13 @@ object Files {
 
     // MARK: Sending what we offered
 
-    private class Serving { val permits = Semaphore(WINDOW); @Volatile var cancelled = false }
+    private class Serving(val size: Long) {
+        val permits = Semaphore(WINDOW)
+        @Volatile var cancelled = false
+        /** The number of the last piece, once it's sent: its acknowledgement means the Mac has all of it. */
+        @Volatile var lastSeq = -1
+        @Volatile var acked = 0
+    }
     private val serving = ConcurrentHashMap<String, Serving>()
 
     private fun serve(w: Wire) {
@@ -184,7 +205,7 @@ object Files {
             return
         }
         val key = "$batch/$item"
-        val state = Serving().also { serving[key] = it }
+        val state = Serving(source.item.size).also { serving[key] = it }
         thread(name = "droprelay-send") {
             try {
                 val input = source.file?.inputStream() ?: app.contentResolver.openInputStream(source.uri!!)!!
@@ -202,15 +223,29 @@ object Files {
                             Wire("chunk", id = batch, item = item, seq = seq, data = Base64.encodeToString(buffer, 0, n, Base64.NO_WRAP), last = last,
                                 sum = if (last) hash.digest().hex() else null),
                         )
-                        if (!sent || last) return@thread
+                        if (last && sent) { state.lastSeq = seq; return@thread }
+                        if (!sent) return@thread
                         seq++
                     }
                 }
             } catch (_: Exception) {
                 link.send(Wire("deny", id = batch, item = item, err = "Couldn't read ${source.item.name}."))
+                Sending.failed(batch, "Couldn't read ${source.item.name}.")
             } finally {
-                serving.remove(key)
+                // Kept until the Mac acknowledges the last piece, which is what tells the send is done.
+                if (state.lastSeq < 0) serving.remove(key)
             }
+        }
+    }
+
+    /** Cancel on this device: the send stops, and the Mac is told for each file it hasn't finished. */
+    fun cancelSend(batch: String) {
+        val items = synchronized(outgoing) { outgoing.remove(batch) }?.keys.orEmpty()
+        File(app.cacheDir, "out/$batch").deleteRecursively()
+        if (offered == batch) offered = null
+        for (item in items) {
+            serving.remove("$batch/$item")?.let { it.cancelled = true; it.permits.release(WINDOW) }
+            Relay.link?.send(Wire("deny", id = batch, item = item, err = "Cancelled on ${Relay.deviceName}."))
         }
     }
 
@@ -286,10 +321,17 @@ object Files {
         val key = "${w.id}/${w.item}"
         when (w.t) {
             "want" -> serve(w)
-            "ack" -> serving[key]?.permits?.release()
-            "cancel" -> serving[key]?.let { it.cancelled = true; it.permits.release(WINDOW) }
+            "ack" -> serving[key]?.let { s ->
+                s.permits.release()
+                s.acked++
+                val batch = w.id ?: return
+                val item = w.item ?: return
+                Sending.progress(batch, item, minOf(s.acked.toLong() * CHUNK, s.size))
+                if (s.lastSeq >= 0 && w.seq == s.lastSeq) { serving.remove(key); Sending.itemDone(batch, item) }
+            }
+            "cancel" -> serving[key]?.let { it.cancelled = true; it.permits.release(WINDOW); serving.remove(key); w.id?.let { b -> Sending.failed(b, "Stopped on ${Relay.state.value.macLabel}") } }
             "chunk" -> downloads[key]?.put(w)
-            "deny" -> downloads[key]?.put(w) ?: w.err?.let(Relay::note)
+            "deny" -> downloads[key]?.put(w) ?: run { w.err?.let(Relay::note); w.id?.let { Sending.failed(it, w.err ?: "${Relay.state.value.macLabel} didn't take it.") } }
         }
     }
 
@@ -297,6 +339,8 @@ object Files {
     fun linkClosed() {
         downloads.values.forEach { it.put(Wire("closed")) }
         serving.values.forEach { it.cancelled = true; it.permits.release(WINDOW) }
+        serving.clear()
+        Sending.linkClosed()
     }
 
     // MARK: What another device offered

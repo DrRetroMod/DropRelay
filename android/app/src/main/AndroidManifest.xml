@@ -27,6 +27,8 @@
     <!-- Optional, for sending copies automatically. Both are granted over ADB, never by the app itself. -->
     <uses-permission android:name="android.permission.READ_LOGS" tools:ignore="ProtectedPermissions" />
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <!-- Optional: Offer screenshots, which notices new screenshots in the photo library. -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
 
     <application
         android:name=".App"
@@ -151,6 +153,7 @@
             android:taskAffinity=""
             android:theme="@style/Theme.DropRelay.Invisible" />
         <receiver android:name=".ConfirmReceiver" android:exported="false" />
+        <receiver android:name=".SendingReceiver" android:exported="false" />
 
         <!-- Hands files from the Mac to whatever app pastes them, filled at the moment of the paste. -->
         <provider

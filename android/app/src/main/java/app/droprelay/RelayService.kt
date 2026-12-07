@@ -68,6 +68,7 @@ class RelayService : Service() {
     private val connectivity by lazy { getSystemService(ConnectivityManager::class.java) }
     private var link: Link? = null
     private var watcher: LogWatcher? = null
+    private var screenshots: Screenshots? = null
 
     /** Android only calls this for a background app in a way the log watcher can see. See [LogWatcher]. */
     private val clipListener = ClipboardManager.OnPrimaryClipChangedListener {
@@ -115,6 +116,13 @@ class RelayService : Service() {
             }
         }
         scope.launch {
+            // Offer screenshots: on while chosen (the permission is asked for when it's turned on).
+            Relay.state.map { it.offerScreenshots && Screenshots.allowed(applicationContext) }.distinctUntilChanged().collect { on ->
+                screenshots?.stop(); screenshots = null
+                if (on) screenshots = Screenshots(applicationContext).also { it.start() }
+            }
+        }
+        scope.launch {
             Relay.state.map { it.autoReady to it.watchEpoch }.distinctUntilChanged().collect { (on, _) ->
                 watcher?.stop(); watcher = null
                 if (on) watcher = LogWatcher(applicationContext).also { it.start() } else Relay.setWatch(null, true)
@@ -132,6 +140,7 @@ class RelayService : Service() {
         stopForeground(STOP_FOREGROUND_REMOVE)
         notifications.cancel(ID)
         watcher?.stop()
+        screenshots?.stop()
         link?.stop()
         Relay.link = null
         // Keeps any message, like the Mac having unpaired this device.
