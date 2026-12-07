@@ -21,6 +21,7 @@ class App : Application() {
         Look.init(this)
         Relay.init(this)
         Files.init(this)
+        MacFolder.refresh(this)
         Updates.init(this)
     }
 }
@@ -142,6 +143,7 @@ object Relay {
     fun pair(pairing: Pairing) {
         Vault.save(app, pairing.link)
         _state.update { it.copy(pairing = pairing, link = LinkState.SEARCHING, macName = null, problem = null) }
+        MacFolder.refresh(app)
         RelayService.start(app)
         android.os.Handler(android.os.Looper.getMainLooper()).post {
             android.widget.Toast.makeText(app, "Paired with ${pairing.name}", android.widget.Toast.LENGTH_SHORT).show()
@@ -169,6 +171,7 @@ object Relay {
     fun unpair() {
         Vault.save(app, null)
         _state.update { it.copy(pairing = null, link = LinkState.UNPAIRED, macName = null, problem = null) }
+        MacFolder.refresh(app)
         RelayService.stop(app)
     }
 
@@ -212,8 +215,11 @@ object Relay {
 
     fun clearHistory() = _state.update { it.copy(clips = emptyList()) }
 
-    internal fun linkChanged(link: LinkState, macName: String?, problem: String?, overBluetooth: Boolean = false) =
+    internal fun linkChanged(link: LinkState, macName: String?, problem: String?, overBluetooth: Boolean = false) {
+        val renamed = macName != null && macName != state.value.macName
         _state.update { it.copy(link = if (it.pairing == null) LinkState.UNPAIRED else link, macName = macName ?: it.macName, problem = problem, overBluetooth = overBluetooth) }
+        if (renamed) MacFolder.refresh(app)
+    }
 
     fun setKeepInBackground(on: Boolean) {
         app.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().putBoolean("keepInBackground", on).apply()

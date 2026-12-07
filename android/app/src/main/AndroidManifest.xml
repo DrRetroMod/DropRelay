@@ -162,6 +162,18 @@
             android:exported="false"
             android:grantUriPermissions="true" />
 
+        <!-- "Mac" in the file picker and in Copy to: files copied there are sent to the Mac. -->
+        <provider
+            android:name=".MacFolder"
+            android:authorities="app.droprelay.mac"
+            android:exported="true"
+            android:grantUriPermissions="true"
+            android:permission="android.permission.MANAGE_DOCUMENTS">
+            <intent-filter>
+                <action android:name="android.content.action.DOCUMENTS_PROVIDER" />
+            </intent-filter>
+        </provider>
+
         <!-- The code scanner, allowed to turn with the device. -->
         <activity
             android:name="com.journeyapps.barcodescanner.CaptureActivity"
