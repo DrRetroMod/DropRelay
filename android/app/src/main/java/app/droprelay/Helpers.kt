@@ -58,7 +58,8 @@ class ShareActivity : Activity() {
         val files = shared(intent)
         if (files.isNotEmpty()) {
             // Stays until the files are copied into the app: Android only lets us read them until this closes.
-            Files.offer(files, push = true) { message -> runOnUiThread { toast(message); finish() } }
+            // The progress card (or notification) says how it goes, so only a problem before it appears is a toast.
+            Files.offer(files, push = true) { message -> runOnUiThread { if (!Sending.showing) toast(message); finish() } }
             return
         }
         val text = intent.getStringExtra(Intent.EXTRA_TEXT) ?: intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString()

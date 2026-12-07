@@ -41,6 +41,17 @@ class DebugHook : BroadcastReceiver() {
                         val (choice, folder) = Confirm.choose(intent.getStringExtra("text") ?: "Test question?", "Detail", "Save", "Not now", "Choose folder", seconds = 120)
                         Log.i("DropTest", "ask answered: $choice $folder")
                     }
+                    // The progress card's steps, with nothing really sent: getting ready, waiting, sending, sent.
+                    "progress" -> thread {
+                        val batch = "test-" + System.currentTimeMillis()
+                        val size = 340L * 1024 * 1024
+                        Sending.starting(batch, listOf("Holiday video.mp4"), push = true)
+                        for (i in 1..10) { Sending.staged(batch, size * i / 10, size); Thread.sleep(150) }
+                        Sending.offered(batch, listOf(Item("one", "Holiday video.mp4", size, false)))
+                        Thread.sleep(intent.getLongExtra("wait", 2_000))
+                        for (i in 1..40) { Sending.progress(batch, "one", size * i / 40); Thread.sleep(intent.getLongExtra("step", 150)) }
+                        Sending.itemDone(batch, "one")
+                    }
                     "send" -> {
                         val file = File(intent.getStringExtra("path")!!)
                         Files.offer(listOf(Uri.fromFile(file)), push = intent.getBooleanExtra("push", true)) { Log.i("DropTest", "send: $it") }

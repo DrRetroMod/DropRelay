@@ -196,8 +196,9 @@ fun Opening() {
         showing = false
     }
     AnimatedVisibility(showing, enter = EnterTransition.None, exit = fadeOut(tween(200))) {
-        Box(Modifier.fillMaxSize().background(Ground).clickable(enabled = false) {}, Alignment.Center) {
-            Logo(height = 56, slide = slide.value)
+        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize().background(Ground).clickable(enabled = false) {}, Alignment.Center) {
+            // As big as fits: the whole logo is about 4.7 times as wide as it's high, with a margin either side.
+            Logo(height = (maxWidth.value / 5.4f).toInt().coerceIn(56, 112), slide = slide.value)
         }
     }
 }

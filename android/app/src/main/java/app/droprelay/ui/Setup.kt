@@ -258,6 +258,23 @@ private fun Options(s: UiState, vm: MainViewModel) {
             Modifier.weight(1f), Muted, size = 12, lines = 4,
         )
     }
+    // Thor-wide: any screenshot, taken in any app. Needs access to photos, asked for when it's turned on.
+    val photos = rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.RequestPermission()) { granted ->
+        Relay.setOfferScreenshots(granted)
+    }
+    Option("Offer screenshots") {
+        Choice("On", s.relay.offerScreenshots, Modifier.weight(1f), DroidGreen) {
+            if (app.droprelay.Screenshots.allowed(context)) Relay.setOfferScreenshots(true) else photos.launch(android.Manifest.permission.READ_MEDIA_IMAGES)
+        }
+        Choice("Off", !s.relay.offerScreenshots, Modifier.weight(1f)) { Relay.setOfferScreenshots(false) }
+    }
+    Option("") {
+        Label(
+            if (s.relay.offerScreenshots) "When you take a screenshot anywhere on this device, DropRelay offers to send it to ${s.relay.macLabel}."
+            else "Off: screenshots stay on this device unless you share them.",
+            Modifier.weight(1f), Muted, size = 12, lines = 3,
+        )
+    }
     Option("Battery") {
         Choice(if (unrestricted) "Unrestricted" else "Stay connected", unrestricted, Modifier.weight(1f), DroidGreen) {
             if (!unrestricted) runCatching {

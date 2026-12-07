@@ -67,6 +67,8 @@ data class RelayState(
     val bluetooth: Boolean = true,
     /** Hidden from recent apps once left, so "clear all" can't close it. The notification says it's there. */
     val keepInBackground: Boolean = true,
+    /** Offer screenshots: each new screenshot taken on this device is offered to the Mac (Screenshots.kt). */
+    val offerScreenshots: Boolean = false,
     /** Connected, but over Bluetooth rather than Wi-Fi. */
     val overBluetooth: Boolean = false,
     /** Files another device offered, waiting on the clipboard to be pasted here. */
@@ -118,6 +120,7 @@ object Relay {
             startAtBoot = prefs.getBoolean("startAtBoot", true),
             bluetooth = prefs.getBoolean("bluetooth", true),
             keepInBackground = prefs.getBoolean("keepInBackground", true),
+            offerScreenshots = prefs.getBoolean("offerScreenshots", false),
             autoAccept = prefs.getBoolean("autoAccept", false),
             saveFolder = prefs.getString("saveFolder", null),
         )
@@ -209,6 +212,11 @@ object Relay {
     fun setKeepInBackground(on: Boolean) {
         app.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().putBoolean("keepInBackground", on).apply()
         _state.update { it.copy(keepInBackground = on) }
+    }
+
+    fun setOfferScreenshots(on: Boolean) {
+        app.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().putBoolean("offerScreenshots", on).apply()
+        _state.update { it.copy(offerScreenshots = on) }
     }
 
     fun setBluetooth(on: Boolean) {
