@@ -69,6 +69,8 @@ data class RelayState(
     val keepInBackground: Boolean = true,
     /** Offer screenshots: each new screenshot taken on this device is offered to the Mac (Screenshots.kt). */
     val offerScreenshots: Boolean = false,
+    /** With Offer screenshots, on a Thor: the other screen is captured too, and both are offered as one picture. */
+    val screenshotsBoth: Boolean = true,
     /** Connected, but over Bluetooth rather than Wi-Fi. */
     val overBluetooth: Boolean = false,
     /** Files another device offered, waiting on the clipboard to be pasted here. */
@@ -121,6 +123,7 @@ object Relay {
             bluetooth = prefs.getBoolean("bluetooth", true),
             keepInBackground = prefs.getBoolean("keepInBackground", true),
             offerScreenshots = prefs.getBoolean("offerScreenshots", false),
+            screenshotsBoth = prefs.getBoolean("screenshotsBoth", true),
             autoAccept = prefs.getBoolean("autoAccept", false),
             saveFolder = prefs.getString("saveFolder", null),
         )
@@ -217,6 +220,11 @@ object Relay {
     fun setOfferScreenshots(on: Boolean) {
         app.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().putBoolean("offerScreenshots", on).apply()
         _state.update { it.copy(offerScreenshots = on) }
+    }
+
+    fun setScreenshotsBoth(on: Boolean) {
+        app.getSharedPreferences("settings", Context.MODE_PRIVATE).edit().putBoolean("screenshotsBoth", on).apply()
+        _state.update { it.copy(screenshotsBoth = on) }
     }
 
     fun setBluetooth(on: Boolean) {

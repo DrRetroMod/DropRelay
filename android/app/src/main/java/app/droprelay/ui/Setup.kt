@@ -275,6 +275,24 @@ private fun Options(s: UiState, vm: MainViewModel) {
             Modifier.weight(1f), Muted, size = 12, lines = 3,
         )
     }
+    // A Thor with both screens: the other screen can be captured through its root service and joined on.
+    var rootScreens by remember { mutableStateOf(false) }
+    LaunchedEffect(s.screens.hasSecond) {
+        rootScreens = s.screens.hasSecond && kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { app.droprelay.ThorRoot.available() }
+    }
+    if (s.relay.offerScreenshots && rootScreens) {
+        Option("Screenshots") {
+            Choice("One screen", !s.relay.screenshotsBoth, Modifier.weight(1f)) { Relay.setScreenshotsBoth(false) }
+            Choice("Both screens", s.relay.screenshotsBoth, Modifier.weight(1f), DroidGreen) { Relay.setScreenshotsBoth(true) }
+        }
+        Option("") {
+            Label(
+                if (s.relay.screenshotsBoth) "The other screen is captured too, a moment later, and both are sent as one picture, top above bottom. It's saved in Screenshots too."
+                else "Only the screen the screenshot took.",
+                Modifier.weight(1f), Muted, size = 12, lines = 3,
+            )
+        }
+    }
     Option("Battery") {
         Choice(if (unrestricted) "Unrestricted" else "Stay connected", unrestricted, Modifier.weight(1f), DroidGreen) {
             if (!unrestricted) runCatching {

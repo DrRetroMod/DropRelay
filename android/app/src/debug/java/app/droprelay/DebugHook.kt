@@ -52,6 +52,13 @@ class DebugHook : BroadcastReceiver() {
                         for (i in 1..40) { Sending.progress(batch, "one", size * i / 40); Thread.sleep(intent.getLongExtra("step", 150)) }
                         Sending.itemDone(batch, "one")
                     }
+                    // Two-screen screenshots without a Thor: the "other screen" is a plain coloured picture.
+                    "fakeroot" -> Screenshots.captureForTest = { _, file ->
+                        val b = android.graphics.Bitmap.createBitmap(720, 480, android.graphics.Bitmap.Config.ARGB_8888)
+                        android.graphics.Canvas(b).drawColor(android.graphics.Color.rgb(90, 200, 120))
+                        file.outputStream().use { b.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
+                        true
+                    }
                     "send" -> {
                         val file = File(intent.getStringExtra("path")!!)
                         Files.offer(listOf(Uri.fromFile(file)), push = intent.getBooleanExtra("push", true)) { Log.i("DropTest", "send: $it") }

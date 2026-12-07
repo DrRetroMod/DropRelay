@@ -205,6 +205,30 @@ object ThorRoot {
         said.startsWith("OK")
     }.getOrDefault(false)
 
+    // MARK: Screenshots of either screen
+
+    private val physicalIds = java.util.concurrent.ConcurrentHashMap<Int, String>()
+
+    /** The physical id `screencap -d` needs for [display], through [ScreenIds]. Kept once known: it's slow to ask. */
+    private fun physicalId(context: Context, display: Int): String? = physicalIds[display] ?: runCatching {
+        val script = java.io.File(context.filesDir, "thor-ids.sh")
+        if (!fresh(script)) return null
+        script.writeText("CLASSPATH='${context.applicationInfo.sourceDir}' app_process /system/bin ${ScreenIds::class.java.name} $display\n")
+        run("sh '${script.path}'").orEmpty().trim().takeIf { it.startsWith("OK ") }?.substringAfter("OK ")?.trim()
+            ?.takeIf { it.isNotEmpty() && it.all(Char::isDigit) }?.also { physicalIds[display] = it }
+    }.getOrNull()
+
+    /** A screenshot of [display] into [out], through the root service. True if it worked. Blocks. */
+    fun capture(context: Context, display: Int, out: java.io.File): Boolean = runCatching {
+        val id = physicalId(context, display) ?: return false
+        if (!fresh(out)) return false
+        run("screencap -d $id -p '${out.path}'")
+        out.length() > 0
+    }.getOrDefault(false)
+
+    /** Asks for the screens' ids ahead of time, so the first two-screen screenshot isn't slower. Blocks. */
+    fun learnScreens(context: Context, displays: List<Int>) { if (available()) displays.forEach { physicalId(context, it) } }
+
     /** The Thor's bottom screen: its display other than the main one. */
     fun bottomDisplay(context: Context): android.view.Display? = OtherScreen.other(context, android.view.Display.DEFAULT_DISPLAY)
 
