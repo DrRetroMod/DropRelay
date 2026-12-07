@@ -52,6 +52,14 @@ class DebugHook : BroadcastReceiver() {
                         for (i in 1..40) { Sending.progress(batch, "one", size * i / 40); Thread.sleep(intent.getLongExtra("step", 150)) }
                         Sending.itemDone(batch, "one")
                     }
+                    // The card while the Mac sends a file here, with nothing really received.
+                    "receive" -> thread {
+                        val batch = "in-" + System.currentTimeMillis()
+                        val size = 120L * 1024 * 1024
+                        Sending.receiving(batch, listOf(Item("one", "Trip photos.zip", size, false)), "MacBook Air", "Downloads")
+                        for (i in 1..40) { Sending.progress(batch, "one", size * i / 40); Thread.sleep(intent.getLongExtra("step", 150)) }
+                        if (intent.getBooleanExtra("fail", false)) Sending.failed(batch, "The transfer stalled.") else Sending.itemDone(batch, "one")
+                    }
                     // Two-screen screenshots without a Thor: the "other screen" is a plain coloured picture.
                     "fakeroot" -> Screenshots.captureForTest = { _, file ->
                         val b = android.graphics.Bitmap.createBitmap(720, 480, android.graphics.Bitmap.Config.ARGB_8888)

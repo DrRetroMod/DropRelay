@@ -27,6 +27,18 @@ final class Relay: ObservableObject {
     @Published private(set) var devices: [Device] = []
     var anyConnected: Bool { devices.contains(where: \.connected) }
     @Published private(set) var request: PairRequest?
+    /** A device that just paired, by either way: the pairing window says so for a moment, then closes. */
+    @Published private(set) var justPaired: String?
+
+    private func paired(_ device: String) {
+        justPaired = device
+        PairWindow.show(self)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in
+            guard self?.justPaired == device else { return }
+            PairWindow.close()
+            self?.justPaired = nil
+        }
+    }
     /// Kept in memory only, and lost when DropRelay quits.
     @Published private(set) var history: [Clip] = []
     @Published private(set) var listening = false
@@ -372,6 +384,7 @@ final class Relay: ObservableObject {
         refreshDevices()
         guard let box = try? AES.GCM.seal(device.key, using: key).combined else { request.peer.close(); return }
         sendPlain(Wire(t: "pair-key", box: box.base64EncodedString()), to: request.peer)
+        paired(request.device)
         // The device reconnects as itself straight away.
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) { request.peer.close() }
     }
@@ -381,6 +394,8 @@ final class Relay: ObservableObject {
         self.request = nil
         sendPlain(Wire(t: "pair-no"), to: request.peer)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { request.peer.close() }
+        // Nothing more to do in the window: not the QR code again.
+        PairWindow.close()
     }
 
     private func sendPlain(_ wire: Wire, to peer: Peer) {
@@ -472,6 +487,7 @@ final class Relay: ObservableObject {
                 keys.replacePending()
                 send(Wire(t: "rekey", box: Keyring.text(device.key)), to: peer)
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1) { peer.close() }
+                paired(deviceName)
                 refreshDevices()
                 objectWillChange.send()
                 return
