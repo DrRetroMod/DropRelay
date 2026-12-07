@@ -107,7 +107,7 @@ Text still syncs instantly, with no prompt. Everything else works by **copy on o
 - **Copied on the other device:** one paste on Android, then it's done. On the Mac, as above.
 - **Send, Share and drag and drop**, for apps that can't paste files: **Send…** in the Mac panel (or drop files on it), **Send** on Android, and **Share › Send to Mac**. The other device is asked before anything is received, and the files go to Downloads.
 - **Progress on Android:** while files go to the Mac, a small card over whatever is on screen shows how far it's got, with **Hide** and **Cancel**. It needs "display over other apps", which turning on automatic copies grants; without it, the same progress is in a notification.
-- **Offer screenshots** (Android, optional, in Options): take a screenshot anywhere and DropRelay offers to send it to the Mac, with **Send** and **Not now**. Screenshots taken together, like both of the AYN Thor's screens, are offered as one. It needs access to photos, asked for when it's turned on.
+- **Offer screenshots** (Android, optional, in Options): take a screenshot anywhere and DropRelay offers to send it to the Mac, with **Send** and **Not now**. Screenshots taken together are offered as one. On the AYN Thor, **Both screens** (the default) captures the other screen too, through the Thor's root service, a moment after the Thor's own screenshot, and offers both as one picture, top above bottom (saved in Screenshots as well). It needs access to photos, asked for when it's turned on.
 - **Folders and apps** travel as a zip and are opened out on the Mac. On Android they arrive as a `.zip`.
 - **Checked:** each file carries a SHA-256, so a damaged copy is refused. Transfers are encrypted like everything else.
 
