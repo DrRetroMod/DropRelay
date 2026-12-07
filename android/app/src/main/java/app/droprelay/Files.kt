@@ -92,11 +92,11 @@ object Files {
     // MARK: Offering what this device copied or shared
 
     /**
-     * Offers files to the Mac. `push` asks it to receive them straight away (Send, Share); otherwise they wait for
+     * Offers files to the Mac. A uri in [folders] is a zip of a folder, sent as the folder named there. `push` asks it to receive them straight away (Send, Share); otherwise they wait for
      * a paste there. Shared files are copied into the app first, since Android only lets us read them while the
      * sharing screen is open. `done` gets a line to show the person.
      */
-    fun offer(uris: List<Uri>, push: Boolean, done: (String) -> Unit) {
+    fun offer(uris: List<Uri>, push: Boolean, folders: Map<Uri, String> = emptyMap(), done: (String) -> Unit) {
         val mac = Relay.state.value.macLabel
         val link = Relay.link
         if (link == null || Relay.state.value.link != LinkState.CONNECTED) return done("Not connected to $mac")
@@ -129,7 +129,8 @@ object Files {
                             }
                         }
                     }.isSuccess
-                    if (copied) sources[id] = Source(Item(id, name, file.length(), false), file, null)
+                    // [folders]: zips of a folder, sent as that folder (the Mac opens them out).
+                    if (copied) sources[id] = Source(folders[uri]?.let { Item(id, it, file.length(), true) } ?: Item(id, name, file.length(), false), file, null)
                 } else {
                     sources[id] = Source(Item(id, name, size.coerceAtLeast(0), false), null, uri)
                 }

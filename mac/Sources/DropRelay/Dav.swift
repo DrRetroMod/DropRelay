@@ -236,6 +236,7 @@ final class Dav {
             batch.approved = true
         }
         try? FileManager.default.createDirectory(at: batch.folder, withIntermediateDirectories: true)
+        TransferCard.shared.start(batch.id, items: batch.items, device: batch.from, incoming: true)
         switch transfers.fetch(batch: batch.id, item: item, from: batch.peer) {
         case .failure(let error):
             batch.problem?(error.text)

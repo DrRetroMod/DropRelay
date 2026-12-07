@@ -18,8 +18,8 @@ android {
         applicationId = "app.droprelay"
         minSdk = 30
         targetSdk = 35
-        versionCode = 24
-        versionName = "0.1.23-beta"
+        versionCode = 25
+        versionName = "0.1.24-beta"
     }
     signingConfigs {
         if (keystoreProps.isNotEmpty()) create("release") {
