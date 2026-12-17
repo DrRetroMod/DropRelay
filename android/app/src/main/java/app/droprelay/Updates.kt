@@ -27,7 +27,7 @@ import java.net.URL
 /**
  * Keeps the app up to date from the project's GitHub releases.
  *
- * Every 12 hours it looks for a newer release, downloads its APK, and checks that it's this app, newer, and signed
+ * Every few hours, and when it's opened, it looks for a newer release, downloads its APK, and checks that it's this app, newer, and signed
  * with the same key as the copy installed now. Only then is it handed to Android to install. Android asks the first
  * time; after that, DropRelay is the app that installed itself, and updates can go in without asking.
  */
@@ -58,6 +58,7 @@ object Updates {
     @Volatile var onScreen = false
         set(value) {
             field = value
+            if (value && started && _state.value.automatic && System.currentTimeMillis() - looked > OPENED) scope.launch { check(quietly = true) }
             // Back in DropRelay with Android's confirm screen left unanswered: offer it again, rather than "Installing…".
             val p = _state.value.phase
             if (value && p is Phase.Installing && confirm != null && System.currentTimeMillis() - confirmedAt > 1_500) set(Phase.NeedsTap(p.version))
@@ -68,6 +69,9 @@ object Updates {
      *  an install that hasn't finished in a while is given up, and Check now can always start again. */
     @Volatile private var session = -1
     @Volatile private var since = 0L
+    /** When it last looked, so opening the app again and again doesn't look each time. */
+    @Volatile private var looked = 0L
+    private const val OPENED = 15 * 60_000L
     private const val STALE = 60_000L
     private const val GIVE_UP = 180_000L
 
@@ -87,7 +91,7 @@ object Updates {
             delay(30_000)
             while (true) {
                 if (_state.value.automatic) check(quietly = true)
-                delay(12 * 3600_000L)
+                delay(3 * 3600_000L)
             }
         }
     }
@@ -122,6 +126,7 @@ object Updates {
         else if (busy is Phase.NeedsTap) abandon()
         else if (busy is Phase.Checking || busy is Phase.Downloading || busy is Phase.Installing) return
         set(Phase.Checking)
+        looked = System.currentTimeMillis()
         try {
             val releases = JSONArray(read(FEED) { it.bufferedReader().readText() })
             var best: Pair<String, String>? = null

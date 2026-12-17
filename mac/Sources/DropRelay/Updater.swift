@@ -4,7 +4,7 @@ import Foundation
 
 /// Keeps the app up to date from the project's GitHub releases.
 ///
-/// Every few hours it looks for a newer release. A Mac zip is only installed if it carries a signature made with the
+/// Every hour it looks for a newer release. A Mac zip is only installed if it carries a signature made with the
 /// project's own key, checked against the public key below, so a changed or swapped download is never opened. With
 /// automatic updates on, it then swaps itself for the new copy and restarts, which takes about a second. Main thread only.
 final class Updater: ObservableObject {
@@ -52,8 +52,8 @@ final class Updater: ObservableObject {
     func start() {
         guard timer == nil else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 20) { self.check(quietly: true) }
-        timer = Timer.scheduledTimer(withTimeInterval: 6 * 3600, repeats: true) { [weak self] _ in self?.check(quietly: true) }
-        timer?.tolerance = 600
+        timer = Timer.scheduledTimer(withTimeInterval: 3600, repeats: true) { [weak self] _ in self?.check(quietly: true) }
+        timer?.tolerance = 300
     }
 
     /// Quietly: a failed check while offline isn't worth showing.

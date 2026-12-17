@@ -1,7 +1,3 @@
 <resources>
     <color name="ground_sunset">#1A1315</color>
-    <color name="ground_ocean">#10161E</color>
-    <color name="ground_grape">#15121C</color>
-    <color name="ground_mint">#0F1917</color>
-    <color name="ground_mono">#111111</color>
 </resources>

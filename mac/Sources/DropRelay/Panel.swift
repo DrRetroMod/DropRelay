@@ -5,8 +5,6 @@ struct Panel: View {
     @EnvironmentObject var relay: Relay
     @State private var confirmReset = false
     @State private var unpairing: Relay.Device?
-    /// The row of themes, shown until it is turned off in the gear menu. Remembered, so an update does not hide it.
-    @AppStorage("showThemes") private var choosingTheme = true
     @State private var rowHeights: [Int: CGFloat] = [:]
     @State private var dropping = false
 
@@ -28,7 +26,10 @@ struct Panel: View {
             devices
             files
             recent
-            if choosingTheme { ThemePicker() }
+            VStack(alignment: .leading, spacing: 6) {
+                Text("THEME").font(.system(size: 11, weight: .bold)).foregroundStyle(Theme.muted)
+                ThemePicker()
+            }
             footer
         }
         .id(look.palette)
@@ -207,7 +208,9 @@ struct Panel: View {
             Menu {
                 Toggle("Open at login", isOn: $relay.openAtLogin)
                 Toggle("Use Bluetooth too", isOn: $relay.useBluetooth)
-                Toggle("Theme colours", isOn: $choosingTheme)
+                Picker("Theme", selection: $look.palette) {
+                    ForEach(Palette.allCases) { Text($0.label).tag($0) }
+                }
                 Divider()
                 Toggle("Update automatically", isOn: $updater.automatic)
                 Toggle("Include betas", isOn: $updater.includeBetas)

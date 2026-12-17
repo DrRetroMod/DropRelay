@@ -7,8 +7,7 @@ struct DropRelayApp: App {
 
     init() {
         Updater.settleOtherCopies()
-        // Applies the chosen theme's icon at launch.
-        _ = Look.shared
+        AppIcon.restore()
         Updater.shared.start()
     }
 

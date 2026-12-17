@@ -1,8 +1,8 @@
 import AppKit
 import SwiftUI
 
-/// The colour themes. Each sets the panel's colours, the logo, and the app's icon. The same themes, with the same
-/// colours, are in the Android app.
+/// The colour themes. Each sets the colours inside the app. The logo and the app's icon stay the same in all of them.
+/// The same themes, with the same colours, are in the Android app.
 enum Palette: String, CaseIterable, Identifiable {
     /// The first is the default.
     case sunset, ocean, grape, mint, mono
@@ -30,7 +30,7 @@ enum Palette: String, CaseIterable, Identifiable {
     var apple: UInt32 { hex.5 }
     /// Android devices.
     var android: UInt32 { hex.6 }
-    /// The logo's front clip. The rest of the logo is ink on ground, in every theme. Mono's is grey, to tell it from the rest.
+    /// The front clip of the small logo that stands for this theme in the picker. Mono's is grey, to tell it from the rest.
     var clip: UInt32 { self == .mono ? android : apple }
 }
 
@@ -42,13 +42,11 @@ final class Look: ObservableObject {
         didSet {
             guard palette != oldValue else { return }
             UserDefaults.standard.set(palette.rawValue, forKey: "theme")
-            AppIcon.apply(palette)
         }
     }
 
     private init() {
         palette = Palette(rawValue: UserDefaults.standard.string(forKey: "theme") ?? "") ?? .sunset
-        AppIcon.apply(palette)
     }
 }
 
@@ -58,41 +56,14 @@ extension NSColor {
     }
 }
 
-/// The app's icon in the chosen theme: shown in Finder, Launchpad, Login Items and the app's own dialogs.
 enum AppIcon {
-    static func apply(_ palette: Palette) {
-        let image = draw(palette)
-        NSApp?.applicationIconImage = image
-        // The built-in icon is the Sunset theme, so that one needs no custom icon. Finder may take a moment to
-        // catch up. Fails quietly if the app sits somewhere it can't write to.
+    /// Earlier versions gave the app a custom icon for each theme. It has one icon now, the one it's built with.
+    static func restore() {
         let bundle = Bundle.main.bundlePath
-        guard bundle.hasSuffix(".app") else { return }
-        NSWorkspace.shared.setIcon(palette == .sunset ? nil : image, forFile: bundle, options: [])
-    }
-
-    /// The same drawing as Tools/make-icon.swift.
-    static func draw(_ p: Palette, size: CGFloat = 512) -> NSImage {
-        NSImage(size: NSSize(width: size, height: size), flipped: false) { _ in
-            let ground = NSColor(hex: p.ground)
-            let inset = size * 100 / 1024
-            let tile = NSRect(x: inset, y: inset, width: size - inset * 2, height: size - inset * 2)
-            let shape = NSBezierPath(roundedRect: tile, xRadius: tile.width * 0.225, yRadius: tile.width * 0.225)
-            ground.setFill(); shape.fill()
-
-            let s = tile.width * 0.62 / 72
-            let ox = tile.midX - 36 * s + 2 * s, oy = tile.midY + 36 * s
-            func pt(_ x: CGFloat, _ y: CGFloat) -> NSPoint { NSPoint(x: ox + x * s, y: oy - y * s) }
-            func r(_ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat) -> NSRect { NSRect(x: ox + x * s, y: oy - (y + h) * s, width: w * s, height: h * s) }
-            let c = NSBezierPath()
-            c.move(to: pt(0, 0)); [pt(52, 0), pt(52, 13), pt(13, 13), pt(13, 59), pt(52, 59), pt(52, 72), pt(0, 72)].forEach { c.line(to: $0) }
-            c.close()
-            NSColor(hex: p.ink).setFill(); c.fill()
-            NSBezierPath(roundedRect: r(38, 17, 34, 26), xRadius: 3 * s, yRadius: 3 * s).fill()
-            ground.setFill(); NSBezierPath(roundedRect: r(23.5, 28.5, 43, 33), xRadius: 5 * s, yRadius: 5 * s).fill()
-            NSColor(hex: p.clip).setFill(); NSBezierPath(roundedRect: r(26, 31, 38, 28), xRadius: 3 * s, yRadius: 3 * s).fill()
-            ground.setFill(); NSBezierPath(roundedRect: r(37, 27, 16, 8), xRadius: 2 * s, yRadius: 2 * s).fill()
-            return true
-        }
+        guard bundle.hasSuffix(".app"), FileManager.default.fileExists(atPath: bundle + "/Icon\r") else { return }
+        NSWorkspace.shared.setIcon(nil, forFile: bundle, options: [])
+        // Left behind empty otherwise.
+        try? FileManager.default.removeItem(atPath: bundle + "/Icon\r")
     }
 }
 

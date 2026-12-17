@@ -57,7 +57,9 @@
             android:resizeableActivity="true"
             android:taskAffinity="app.droprelay.second" />
 
-        <!-- One launcher entry for each theme, each with that theme's icon. Only the chosen theme's is turned on. -->
+        <!-- The launcher entry is .Launcher_relay. The others are from when each theme had an entry of its own: whichever one
+             an install has turned on stays its entry, since switching makes some home screens add a second icon. They all
+             look the same. Never remove or switch them, or those installs lose their icon. -->
         <activity-alias
             android:name=".Launcher_relay"
             android:enabled="true"
@@ -69,7 +71,6 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity-alias>
-        <!-- Also Sunset: the entry of anyone who chose it before it was the default. Without it they would lose the icon. -->
         <activity-alias
             android:name=".Launcher_sunset"
             android:enabled="false"
@@ -85,7 +86,7 @@
             android:name=".Launcher_ocean"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher_ocean"
+            android:icon="@mipmap/ic_launcher_sunset"
             android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -96,7 +97,7 @@
             android:name=".Launcher_grape"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher_grape"
+            android:icon="@mipmap/ic_launcher_sunset"
             android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -107,7 +108,7 @@
             android:name=".Launcher_mint"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher_mint"
+            android:icon="@mipmap/ic_launcher_sunset"
             android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -118,7 +119,7 @@
             android:name=".Launcher_mono"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher_mono"
+            android:icon="@mipmap/ic_launcher_sunset"
             android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

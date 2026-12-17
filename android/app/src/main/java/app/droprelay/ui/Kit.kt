@@ -151,11 +151,15 @@ fun Dot(color: Color, size: Int = 8) = Box(Modifier.size(size.dp).background(col
 /**
  * The DropRelay mark on a 72 grid: CoverRelay's C, with an Android clip and an Apple clip sliding out of it.
  * [slide] runs from 0 (both clips tucked inside the C) to 1 (where they rest).
+ * The app's own logo keeps Sunset's colours in every theme. Only the row of themes passes a [palette].
  */
 @Composable
-fun Mark(modifier: Modifier, slide: Float = 1f, palette: Palette? = null) = Canvas(modifier) { drawMark(slide, palette ?: Look.palette) }
+fun Mark(modifier: Modifier, slide: Float = 1f, palette: Palette? = null) = Canvas(modifier) {
+    drawMark(slide, palette ?: Palette.SUNSET, (palette ?: Look.palette).ground)
+}
 
-fun DrawScope.drawMark(slide: Float = 1f, p: Palette = Look.palette) {
+/** [ground] is what's behind it, for the gaps around the front clip. */
+private fun DrawScope.drawMark(slide: Float, p: Palette, ground: Color) {
     val s = size.minDimension / 72f
     val ox = (size.width - 72 * s) / 2 + 2 * s
     val oy = (size.height - 72 * s) / 2
@@ -164,9 +168,9 @@ fun DrawScope.drawMark(slide: Float = 1f, p: Palette = Look.palette) {
     val back = (1 - slide) * -24f
     val front = (1 - slide) * -18f
     rect(38f, 17f, 34f, 26f, 3f, p.ink, back)
-    rect(23.5f, 28.5f, 43f, 33f, 5f, p.ground, front)
+    rect(23.5f, 28.5f, 43f, 33f, 5f, ground, front)
     rect(26f, 31f, 38f, 28f, 3f, p.clip, front)
-    rect(37f, 27f, 16f, 8f, 2f, p.ground, front)
+    rect(37f, 27f, 16f, 8f, 2f, ground, front)
     // The C goes on top, so the clips seem to come out of it.
     val c = Path().apply {
         moveTo(ox, oy); lineTo(ox + 52 * s, oy); lineTo(ox + 52 * s, oy + 13 * s); lineTo(ox + 13 * s, oy + 13 * s)

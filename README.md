@@ -33,7 +33,7 @@ Download both from [Releases](https://github.com/DrRetroMod/DropRelay/releases).
 
 ## Updates
 
-Both apps keep themselves up to date from Releases. Each checks every few hours and installs a newer version on its own. Updates are only installed if they're signed by the project: the Mac app checks each download against its own key, and Android checks that the new APK is signed by the same key as the app you have.
+Both apps keep themselves up to date from Releases. The Mac checks every hour, and Android every few hours and when you open it. A newer version installs on its own. Updates are only installed if they're signed by the project: the Mac app checks each download against its own key, and Android checks that the new APK is signed by the same key as the app you have.
 
 - **Mac:** the gear menu has **Update automatically**, **Include betas** and **Check for updates**. DropRelay restarts by itself after an update. It needs to be in a folder you can write to, such as Applications.
 - **Android:** **Options** has **Updates** (Automatic or Off), **Betas** (Include or Skip) and **Check now**. The first update asks you to allow DropRelay to install apps and to confirm; later ones install without asking.
@@ -58,7 +58,7 @@ Bluetooth is slower than Wi-Fi and reaches about a room or two, which is plenty 
 
 ## Themes
 
-There are five colour themes: Sunset (the default), Ocean, Grape, Mint and Mono. Each changes the colours, the logo and the app icon. On Android, open **Options › Theme**. On the Mac, they're in a row at the bottom of the DropRelay menu; **Theme colours** in the gear menu hides or shows it. The home screen or Finder may take a moment to show the new icon.
+There are five colour themes: Sunset (the default), Ocean, Grape, Mint and Mono. Each changes the colours inside the app; the logo and the app icon stay the same. On Android, open **Options › Theme**. On the Mac, they're under **Theme** at the bottom of the DropRelay menu, and in the gear menu.
 
 ## Keeping it running on Android
 

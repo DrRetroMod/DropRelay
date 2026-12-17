@@ -372,7 +372,7 @@ private fun Updating() {
     Option("") { Choice(status, false, Modifier.weight(1f)) { Updates.checkNow() } }
 }
 
-/** A tile for each theme, showing its logo on its own background. Changes the colours, the logo and the app icon. */
+/** A tile for each theme, showing its logo on its own background. Changes the colours inside the app. */
 @Composable
 private fun Themes() {
     val context = LocalContext.current

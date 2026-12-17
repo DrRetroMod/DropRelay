@@ -35,13 +35,14 @@ enum Mark {
 
 struct Logo: View {
     var size: CGFloat = 28
-    /// Defaults to the chosen theme.
+    /// The app's own logo keeps Sunset's colours in every theme. Only the theme picker passes one.
     var palette: Palette? = nil
 
     var body: some View {
         Canvas { context, canvas in
-            let p = palette ?? Look.shared.palette
-            let ground = Color(hex: p.ground)
+            let p = palette ?? .sunset
+            // What's behind it, for the gaps around the front clip.
+            let ground = Color(hex: (palette ?? Look.shared.palette).ground)
             let s = canvas.width / 72
             func scaled(_ r: CGRect) -> CGRect { CGRect(x: r.minX * s, y: r.minY * s, width: r.width * s, height: r.height * s) }
             var c = Path()
