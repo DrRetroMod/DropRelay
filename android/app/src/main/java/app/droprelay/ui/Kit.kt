@@ -38,11 +38,15 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import app.droprelay.Look
 import app.droprelay.Palette
@@ -151,15 +155,13 @@ fun Dot(color: Color, size: Int = 8) = Box(Modifier.size(size.dp).background(col
 /**
  * The DropRelay mark on a 72 grid: CoverRelay's C, with an Android clip and an Apple clip sliding out of it.
  * [slide] runs from 0 (both clips tucked inside the C) to 1 (where they rest).
- * The app's own logo keeps Sunset's colours in every theme. Only the row of themes passes a [palette].
+ * It goes on the [palette]'s ground. The app's own logo keeps Sunset's colours in every theme: only the row of themes
+ * passes another.
  */
 @Composable
-fun Mark(modifier: Modifier, slide: Float = 1f, palette: Palette? = null) = Canvas(modifier) {
-    drawMark(slide, palette ?: Palette.SUNSET, (palette ?: Look.palette).ground)
-}
+fun Mark(modifier: Modifier, slide: Float = 1f, palette: Palette = Palette.SUNSET) = Canvas(modifier) { drawMark(slide, palette) }
 
-/** [ground] is what's behind it, for the gaps around the front clip. */
-private fun DrawScope.drawMark(slide: Float, p: Palette, ground: Color) {
+private fun DrawScope.drawMark(slide: Float, p: Palette) {
     val s = size.minDimension / 72f
     val ox = (size.width - 72 * s) / 2 + 2 * s
     val oy = (size.height - 72 * s) / 2
@@ -168,9 +170,9 @@ private fun DrawScope.drawMark(slide: Float, p: Palette, ground: Color) {
     val back = (1 - slide) * -24f
     val front = (1 - slide) * -18f
     rect(38f, 17f, 34f, 26f, 3f, p.ink, back)
-    rect(23.5f, 28.5f, 43f, 33f, 5f, ground, front)
+    rect(23.5f, 28.5f, 43f, 33f, 5f, p.ground, front)
     rect(26f, 31f, 38f, 28f, 3f, p.clip, front)
-    rect(37f, 27f, 16f, 8f, 2f, ground, front)
+    rect(37f, 27f, 16f, 8f, 2f, p.ground, front)
     // The C goes on top, so the clips seem to come out of it.
     val c = Path().apply {
         moveTo(ox, oy); lineTo(ox + 52 * s, oy); lineTo(ox + 52 * s, oy + 13 * s); lineTo(ox + 13 * s, oy + 13 * s)
@@ -179,14 +181,32 @@ private fun DrawScope.drawMark(slide: Float, p: Palette, ground: Color) {
     drawPath(c, p.ink)
 }
 
-/** The mark and the name, side by side. */
+/**
+ * The app icon with the name beside it. CoverRelay, SaveSwap, DropRelay and FolderTree all use these proportions, so
+ * change them together: the gap is 0.18 of the icon, and the name is 0.605 of it, in the system's bold.
+ */
 @Composable
-fun Logo(modifier: Modifier = Modifier, height: Int = 40, slide: Float = 1f) {
-    Row(modifier, Arrangement.spacedBy((height * 0.35f).dp), Alignment.CenterVertically) {
-        Mark(Modifier.size(height.dp), slide)
-        Text("DropRelay", color = Ink, fontSize = (height * 0.62f).sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp, modifier = Modifier.alpha(slide.coerceIn(0f, 1f)))
+fun Logo(icon: Dp, modifier: Modifier = Modifier, slide: Float = 1f) = Row(modifier, Arrangement.spacedBy(icon * 0.18f), Alignment.CenterVertically) {
+    AppIcon(icon, slide)
+    val size = with(LocalDensity.current) { (icon * 0.605f).toSp() }
+    Text(
+        "DropRelay", Modifier.alpha(slide.coerceIn(0f, 1f)), Ink, size,
+        fontWeight = FontWeight.Bold, letterSpacing = (-0.02).em, maxLines = 1, softWrap = false,
+    )
+}
+
+/** The mark on its tile, as on the home screen, in the same colours in every theme. The thin edge shows the tile on a dark background. */
+@Composable
+fun AppIcon(size: Dp, slide: Float = 1f) {
+    val tile = RoundedCornerShape(size * 0.219f)
+    Box(Modifier.size(size).background(Palette.SUNSET.ground, tile).border(1.dp, Raised, tile), Alignment.Center) {
+        Mark(Modifier.size(size * 0.643f), slide)
     }
 }
+
+/** The icon's size when the logo has the screen to itself: it goes by the width, so it fills a small screen as well as a big one. */
+@Composable
+fun bigIcon() = (LocalConfiguration.current.screenWidthDp.dp * 0.19f).coerceIn(60.dp, 180.dp)
 
 /** The short splash: the clips slide out of the C, the name fades in, and it's gone in under a second. */
 @Composable
@@ -200,9 +220,6 @@ fun Opening() {
         showing = false
     }
     AnimatedVisibility(showing, enter = EnterTransition.None, exit = fadeOut(tween(200))) {
-        androidx.compose.foundation.layout.BoxWithConstraints(Modifier.fillMaxSize().background(Ground).clickable(enabled = false) {}, Alignment.Center) {
-            // As big as fits: the whole logo is about 4.7 times as wide as it's high, with a margin either side.
-            Logo(height = (maxWidth.value / 5.4f).toInt().coerceIn(56, 112), slide = slide.value)
-        }
+        Box(Modifier.fillMaxSize().background(Ground).clickable(enabled = false) {}, Alignment.Center) { Logo(bigIcon(), slide = slide.value) }
     }
 }

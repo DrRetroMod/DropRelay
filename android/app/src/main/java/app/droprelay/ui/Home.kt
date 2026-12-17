@@ -57,14 +57,14 @@ fun Showcase(s: UiState, modifier: Modifier = Modifier, full: Boolean = false) {
             Arrangement.spacedBy(14.dp),
         ) {
             if (s.relay.pairing == null) {
-                Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) { Logo(height = 52) }
+                Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) { Logo(bigIcon()) }
                 return@Column
             }
             Status(s.relay)
             if (clip == null) {
                 Box(Modifier.weight(1f).fillMaxWidth(), Alignment.Center) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Mark(Modifier.size(56.dp))
+                        AppIcon(56.dp)
                         Label("Copy something on your Mac, iPhone or iPad", size = 17, bold = true, lines = 2)
                         Label("It lands here and on this device's clipboard.", color = Muted, lines = 2)
                     }

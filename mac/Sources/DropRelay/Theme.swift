@@ -35,14 +35,13 @@ enum Mark {
 
 struct Logo: View {
     var size: CGFloat = 28
-    /// The app's own logo keeps Sunset's colours in every theme. Only the theme picker passes one.
-    var palette: Palette? = nil
+    /// It goes on this theme's ground. The app's own logo keeps Sunset's colours in every theme: only the theme picker passes another.
+    var palette: Palette = .sunset
 
     var body: some View {
         Canvas { context, canvas in
-            let p = palette ?? .sunset
-            // What's behind it, for the gaps around the front clip.
-            let ground = Color(hex: (palette ?? Look.shared.palette).ground)
+            let p = palette
+            let ground = Color(hex: p.ground)
             let s = canvas.width / 72
             func scaled(_ r: CGRect) -> CGRect { CGRect(x: r.minX * s, y: r.minY * s, width: r.width * s, height: r.height * s) }
             var c = Path()
@@ -55,6 +54,33 @@ struct Logo: View {
             context.fill(Path(roundedRect: scaled(Mark.tab), cornerRadius: 2 * s), with: .color(ground))
         }
         .frame(width: size, height: size)
+    }
+}
+
+/// The mark on its tile, as in the app's icon, in the same colours in every theme. The thin edge shows the tile on a dark background.
+struct IconTile: View {
+    var size: CGFloat
+
+    var body: some View {
+        let tile = RoundedRectangle(cornerRadius: size * 0.219)
+        Logo(size: size * 0.643)
+            .frame(width: size, height: size)
+            .background(tile.fill(Color(hex: Palette.sunset.ground)))
+            .overlay(tile.strokeBorder(Theme.raised, lineWidth: 1))
+    }
+}
+
+/// The app's icon with a title beside it. CoverRelay, SaveSwap, DropRelay and FolderTree all use these proportions, so
+/// change them together: the gap is 0.18 of the icon, and the title is 0.605 of it, in the system's bold.
+struct IconTitle: View {
+    var text = "DropRelay"
+    var icon: CGFloat = 28
+
+    var body: some View {
+        HStack(spacing: icon * 0.18) {
+            IconTile(size: icon)
+            Text(text).font(.system(size: icon * 0.605, weight: .bold)).tracking(icon * 0.605 * -0.02)
+        }
     }
 }
 

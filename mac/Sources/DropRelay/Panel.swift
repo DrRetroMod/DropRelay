@@ -54,8 +54,7 @@ struct Panel: View {
 
     private var header: some View {
         HStack(spacing: 10) {
-            Logo(size: 26)
-            Text("DropRelay").font(.system(size: 17, weight: .bold))
+            IconTitle()
             Spacer()
             Button { relay.paused.toggle() } label: {
                 HStack(spacing: 6) {

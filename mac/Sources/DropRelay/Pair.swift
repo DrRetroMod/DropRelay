@@ -51,10 +51,7 @@ struct PairView: View {
     private var codeView: some View {
         let link = relay.pairingLink
         return VStack(spacing: 18) {
-            HStack(spacing: 10) {
-                Logo(size: 30)
-                Text("Pair a device").font(.system(size: 22, weight: .bold))
-            }
+            IconTitle(text: "Pair a device", icon: 36)
             .padding(.top, 8)
 
             // The easy way first: no camera needed, which suits handhelds like the Thor.
@@ -84,7 +81,7 @@ struct PairView: View {
                 .frame(width: 190, height: 190)
                 .padding(12)
                 .background(RoundedRectangle(cornerRadius: 16).fill(.white))
-                .overlay(alignment: .center) { Logo(size: 36).padding(5).background(RoundedRectangle(cornerRadius: 8).fill(Theme.ground)) }
+                .overlay(alignment: .center) { IconTile(size: 46) }
 
             Text("This code works once: the device that uses it gets a key of its own, and the code changes. Show it only to your own devices.")
                 .font(.system(size: 11)).foregroundStyle(Theme.muted).multilineTextAlignment(.center)
@@ -128,10 +125,7 @@ private struct RequestView: View {
 
     var body: some View {
         VStack(spacing: 18) {
-            HStack(spacing: 10) {
-                Logo(size: 30)
-                Text("Pair a device").font(.system(size: 22, weight: .bold))
-            }
+            IconTitle(text: "Pair a device", icon: 36)
             .padding(.top, 8)
             VStack(spacing: 6) {
                 Image(systemName: "smartphone").font(.system(size: 30)).foregroundStyle(Theme.android)

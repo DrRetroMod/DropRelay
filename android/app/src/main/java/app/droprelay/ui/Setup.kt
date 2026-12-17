@@ -64,7 +64,7 @@ fun Unpaired(s: UiState, vm: MainViewModel, showLogo: Boolean) {
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp).widthIn(max = 560.dp),
             Arrangement.spacedBy(14.dp, Alignment.CenterVertically),
         ) {
-            if (showLogo) Logo(Modifier.padding(bottom = 8.dp), height = 44)
+            if (showLogo) Logo(48.dp, Modifier.padding(bottom = 12.dp))
             when (step) {
                 is PairStep.Confirm -> {
                     Label("Does ${step.mac} show this code?", size = 22, bold = true, lines = 2)
