@@ -118,7 +118,7 @@ Files need Wi-Fi: Bluetooth is too slow, so over Bluetooth only text is sent. An
 
 - **One screen, portrait:** the latest copy above, the list below.
 - **One screen, landscape:** side by side.
-- **Two screens:** the latest copy, large, on the top screen; the list and buttons on the bottom one. Press **X** to swap them. To use one screen, go to **Options › Screens › One**. The bottom screen is an app window of its own, so tools like Thor Wayfinder see that something is open there. If you open something else on it, the top screen shows everything; open DropRelay again to bring the bottom one back.
+- **Two screens:** the latest copy, large, on the top screen; the list and buttons on the bottom one. Press **X** to swap them. To use one screen, go to **Options › Screens › One**. The bottom screen is an app window of its own, so tools like Thor Wayfinder see that something is open there. It stays there like any app until you close it or press **B**. If you open something else on it, the top screen shows everything; open DropRelay again to bring the bottom one back.
 
 Controls: **A** picks a copy and puts it on both clipboards, **Y** sends this device's clipboard, **X** swaps screens, **Start** opens Options, **B** goes back.
 

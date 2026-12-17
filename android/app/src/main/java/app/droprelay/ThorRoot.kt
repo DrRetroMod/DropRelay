@@ -7,7 +7,7 @@ import android.util.Log
 
 /**
  * The AYN Thor's own root service, used to grant DropRelay the two permissions that let it send copies automatically
- * (so no computer is needed), to run its copy watcher, and to turn the bottom screen back on when DropRelay opens.
+ * (so no computer is needed), to run its copy watcher, and to take screenshots of either screen.
  *
  * Stock Thor firmware runs a root daemon from boot. It's what Settings › Thor › "Run script as root" talks to, and it
  * answers any app while AYN's "Force SELinux" setting is off (the default). It's reached by its binder name; a call
@@ -15,8 +15,7 @@ import android.util.Log
  * Long commands are dropped, so each one here is short. Learnt from how Thor Wayfinder describes and uses the service;
  * the code is DropRelay's own.
  *
- * Only fixed commands are ever sent: about DropRelay's own package, its own copy watcher, AYN's screen mode (only ever
- * set to both screens on), and powering the built-in panels on ([PanelPower]).
+ * Only fixed commands are ever sent: about DropRelay's own package, its own copy watcher, and screenshots.
  */
 object ThorRoot {
     private const val TAG = "ThorRoot"
@@ -72,139 +71,6 @@ object ThorRoot {
         return true
     }
 
-    // MARK: The bottom screen
-
-    // AYN's screen mode is a system setting: 0 both screens on, 1 bottom screen off, 2 top screen off. Apps can read it;
-    // only the system (or the root service) can change it.
-    private const val SCREEN_MODE = "dual_screen_display_mode"
-
-    /** AYN's screen mode, read directly or else through the service. Null if it can't be read (or this isn't a Thor). */
-    private fun screenMode(context: Context): Int? =
-        runCatching { android.provider.Settings.System.getString(context.contentResolver, SCREEN_MODE) }.getOrNull()?.trim()?.toIntOrNull()
-            ?: run("settings get system $SCREEN_MODE")?.trim()?.toIntOrNull()
-
-    /**
-     * What DropRelay can tell about the bottom screen: AYN's [mode], the bottom display's Android state, each
-     * backlight's level, each connected panel's power (the kernel's view), and other apps' windows drawn over it. The
-     * Thor can darken the panel while Android still calls the display on, and another app (Thor Wayfinder's black
-     * screen, for one) can cover a lit panel in black, so all of these count. While DropRelay is open the top screen is
-     * lit, so a backlight at 0 or a panel off is the bottom one.
-     */
-    class BottomScreen(val mode: Int?, val state: Int?, val backlights: Map<String, Int>, val panels: Map<String, String>, val covers: List<String>) {
-        val off get() = mode == 1 || state == android.view.Display.STATE_OFF || backlights.values.any { it == 0 } ||
-            panels.values.any { it.isNotEmpty() && !it.equals("On", ignoreCase = true) }
-        val dark get() = off || covers.isNotEmpty()
-    }
-
-    /** The bottom screen now, [bottom] being its display. Null if this isn't a Thor. Blocks. */
-    fun readBottomScreen(context: Context, bottom: () -> android.view.Display?): BottomScreen? = runCatching {
-        if (!available()) return null
-        val display = bottom()
-        // The service runs one short line and returns one line, so the reading is a script that prints one line:
-        // "lights=name:level, panels=name:power, cover=package,". Read-only: it changes nothing.
-        val script = java.io.File(context.filesDir, "thor-screen.sh")
-        // The windows go to a file DropRelay reads and sorts through itself: the Thor's Android 13 has no awk, so a
-        // filter written in it found nothing, ever (Wayfinder's black cover read as "nothing over it").
-        val windows = java.io.File(context.filesDir, "thor-windows.txt")
-        if (!fresh(script) || !fresh(windows)) return null
-        script.writeText(
-            """
-            l=""; for f in /sys/class/backlight/*/brightness; do [ -e "${'$'}f" ] || continue; d=${'$'}{f%/brightness}; l="${'$'}l${'$'}{d##*/}:${'$'}(cat ${'$'}f),"; done
-            p=""; for f in /sys/class/drm/*/status; do [ -e "${'$'}f" ] || continue; d=${'$'}{f%/status}; [ "${'$'}(cat ${'$'}f)" = connected ] && p="${'$'}p${'$'}{d##*/}:${'$'}(cat ${'$'}d/dpms 2>/dev/null),"; done
-            dumpsys window windows | grep -E 'Window #|mDisplayId=| package=|mAttrs=|isVisible=' > '${windows.path}'
-            echo "lights=${'$'}l panels=${'$'}p"
-            """.trimIndent() + "\n",
-        )
-        val line = run("sh '${script.path}' ${display?.displayId ?: -1}").orEmpty().trim()
-        fun part(key: String) = line.split(' ').firstOrNull { it.startsWith("$key=") }?.substringAfter('=').orEmpty()
-            .split(',').filter { it.isNotEmpty() }
-        fun pairs(key: String) = part(key).mapNotNull { e -> e.substringBeforeLast(':', "").takeIf { it.isNotEmpty() }?.let { it to e.substringAfterLast(':') } }.toMap()
-        BottomScreen(
-            screenMode(context), display?.state,
-            pairs("lights").mapNotNull { (k, v) -> v.toIntOrNull()?.let { k to it } }.toMap(),
-            pairs("panels"),
-            display?.let { d -> runCatching { covers(windows.readText(), d.displayId, context.packageName) }.getOrNull() }.orEmpty(),
-        )
-    }.getOrNull()
-
-    /**
-     * The apps whose full-screen overlay is over display [id], from `dumpsys window windows` lines: Wayfinder's black cover
-     * (an accessibility overlay) or another app's (an app overlay). Not DropRelay's own. Pure, so it can be tested.
-     */
-    fun covers(dump: String, id: Int, own: String): List<String> {
-        val found = linkedSetOf<String>()
-        var display: String? = null; var pkg: String? = null; var type: String? = null; var full = false
-        for (raw in dump.lineSequence()) {
-            val line = raw.trim()
-            when {
-                line.startsWith("Window #") -> { display = null; pkg = null; type = null; full = false }
-                line.startsWith("mDisplayId=") -> display = line.substringAfter('=').substringBefore(' ')
-                " package=" in raw && pkg == null -> pkg = raw.substringAfter(" package=").substringBefore(' ')
-                line.startsWith("mAttrs=") -> { type = line.substringAfter(" ty=", "").substringBefore(' '); full = "(fillxfill)" in line }
-                line.startsWith("isVisible=true") ->
-                    if (display == id.toString() && full && pkg != null && pkg != own && type in listOf("ACCESSIBILITY_OVERLAY", "APPLICATION_OVERLAY")) found += pkg!!
-            }
-        }
-        return found.toList()
-    }
-
-    /**
-     * Turns the bottom screen on if it's dark, whichever way it went: AYN's "bottom screen off" (the mode), the display
-     * asleep, the panel darkened, or another app's black cover over it (Thor Wayfinder's black screen and its auto-off),
-     * which goes when it's touched. Does nothing if this isn't a Thor. Blocks.
-     */
-    fun wakeBottomScreen(context: Context, bottom: () -> android.view.Display?) {
-        runCatching {
-            fun read() = readBottomScreen(context, bottom)
-            val first = read() ?: return
-            if (!first.dark) return
-            fun settle(ms: Long): Boolean {
-                val until = System.currentTimeMillis() + ms
-                while (System.currentTimeMillis() < until) { if (read()?.off == false) return true; Thread.sleep(200) }
-                return false
-            }
-            if (first.off) run {
-                // AYN's own "bottom screen off". A write can be lost while another app is using the service: tried twice.
-                for (attempt in 1..2) {
-                    if (screenMode(context) != 1) break
-                    run("settings put system $SCREEN_MODE 0")
-                    if (settle(1_500)) return@run
-                }
-                // Asleep: a wake key sent to that screen.
-                bottom()?.takeIf { it.state == android.view.Display.STATE_OFF }?.let {
-                    run("input -d ${it.displayId} keyevent KEYCODE_WAKEUP")
-                    if (settle(1_000)) return@run
-                }
-                // Still off: the panel itself powered on. Never AYN's mode switched off and back, which the Thor could
-                // apply late and leave the panel off.
-                panelsOn(context)
-                settle(1_500)
-            }
-            // A black cover goes when it's touched: once, then twice quickly, for a cover set to wake only on a double tap.
-            // Only while a cover is there, which takes the touch, so nothing underneath is pressed. A corner, in case.
-            if (read()?.covers?.isNotEmpty() != true) return
-            bottom()?.let { d ->
-                run("input -d ${d.displayId} tap 8 8")
-                Thread.sleep(700)
-                if (read()?.covers?.isNotEmpty() == true) run("input -d ${d.displayId} tap 8 8 & sleep 0.2; input -d ${d.displayId} tap 8 8; wait")
-            }
-        }.onFailure { Log.w(TAG, "bottom screen: ${it.javaClass.simpleName}") }
-    }
-
-    /**
-     * Powers the Thor's built-in panels on, through [PanelPower] run by the root service with app_process. A panel already
-     * on stays on. True if it ran. Blocks.
-     */
-    fun panelsOn(context: Context): Boolean = runCatching {
-        val apk = context.applicationInfo.sourceDir
-        val script = java.io.File(context.filesDir, "thor-panels.sh")
-        if (!fresh(script)) return false
-        script.writeText("CLASSPATH='$apk' app_process /system/bin ${PanelPower::class.java.name}\n")
-        val said = run("sh '${script.path}'").orEmpty().trim()
-        if (!said.startsWith("OK")) Log.w(TAG, "panels on: $said")
-        said.startsWith("OK")
-    }.getOrDefault(false)
-
     // MARK: Screenshots of either screen
 
     private val physicalIds = java.util.concurrent.ConcurrentHashMap<Int, String>()
@@ -228,15 +94,6 @@ object ThorRoot {
 
     /** Asks for the screens' ids ahead of time, so the first two-screen screenshot isn't slower. Blocks. */
     fun learnScreens(context: Context, displays: List<Int>) { if (available()) displays.forEach { physicalId(context, it) } }
-
-    /** The Thor's bottom screen: its display other than the main one. */
-    fun bottomDisplay(context: Context): android.view.Display? = OtherScreen.other(context, android.view.Display.DEFAULT_DISPLAY)
-
-    /** [wakeBottomScreen] in the background. */
-    fun wakeBottomScreenSoon(context: Context) {
-        val app = context.applicationContext
-        kotlin.concurrent.thread(isDaemon = true) { wakeBottomScreen(app) { bottomDisplay(app) } }
-    }
 
     // MARK: Noticing copies
 

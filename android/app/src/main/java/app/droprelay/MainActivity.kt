@@ -6,11 +6,9 @@ import android.app.Activity
 import android.app.ActivityOptions
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.content.res.Configuration
 import android.graphics.Color
 import android.hardware.display.DisplayManager
 import android.os.Bundle
-import android.os.SystemClock
 import android.util.Log
 import android.view.Display
 import android.view.KeyEvent
@@ -22,6 +20,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import app.droprelay.ui.ClipTheme
@@ -47,25 +46,21 @@ class MainActivity : ComponentActivity() {
     internal val vm: MainViewModel by viewModels()
     private val displays by lazy { getSystemService(DisplayManager::class.java) }
     private var second: SecondActivity? = null
-    /**
-     * The display the second screen was opened on. It's opened once each time DropRelay is: closed there, or with
-     * another app opened over it, it stays away until DropRelay is opened again.
-     */
-    private var openedOn: Int? = null
-    /** The display Android last wouldn't open it on, and when. Left alone for a while, so it isn't asked over and over. */
-    private var refusal: Pair<Int, Long>? = null
-    private var started = false
+    /** Android put the second screen on this one's display: it doesn't allow it, so it isn't tried again. */
+    private var notAllowed = false
+    private val openSecond = Runnable { openSecond() }
 
     private val displayListener = object : DisplayManager.DisplayListener {
-        override fun onDisplayAdded(id: Int) = updateSecondScreen()
-        override fun onDisplayRemoved(id: Int) = updateSecondScreen()
-        // A screen that turns on after starting (or is added in developer options) counts too.
-        override fun onDisplayChanged(id: Int) = updateSecondScreen()
+        override fun onDisplayAdded(id: Int) { notAllowed = false; openSoon() }
+        // Android would move the second screen over this one.
+        override fun onDisplayRemoved(id: Int) { if (second?.on == id) closeSecond(); showDual() }
+        override fun onDisplayChanged(id: Int) = Unit
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         now = this
+        displays.registerDisplayListener(displayListener, null)
         enableEdgeToEdge(SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT))
         setContent {
             val s by vm.state.collectAsStateWithLifecycle()
@@ -84,7 +79,7 @@ class MainActivity : ComponentActivity() {
         }
         lifecycleScope.launch {
             // Posted, because the tap that changes this may come from the screen about to close.
-            vm.state.map { it.useSecond }.distinctUntilChanged().collect { window.decorView.post { updateSecondScreen() } }
+            vm.state.map { it.useSecond }.distinctUntilChanged().collect { use -> window.decorView.post { if (use) openSoon() else closeSecond() } }
         }
         if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
@@ -94,25 +89,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        started = true
-        displays.registerDisplayListener(displayListener, null)
-        updateSecondScreen()
-        // With both screens in use, opening DropRelay turns the Thor's bottom screen on if it's dark, every time: the Thor
-        // can darken the panel while still calling its display on.
-        if (vm.state.value.useSecond) ThorRoot.wakeBottomScreenSoon(applicationContext)
-    }
-
-    /** Opened again while it's already open (it's a single task): the second screen comes back if it had gone. */
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        if (second?.shown != true) openedOn = null
-        updateSecondScreen(again = true)
-    }
-
-    /** Moved to the other screen (Thor Wayfinder can do that): the second screen goes where this one was. */
-    override fun onConfigurationChanged(newConfig: Configuration) {
-        super.onConfigurationChanged(newConfig)
-        updateSecondScreen()
+        showDual()
     }
 
     private fun hideFromRecents(on: Boolean) {
@@ -127,6 +104,7 @@ class MainActivity : ComponentActivity() {
         // Permissions may have been granted over ADB or in settings while away.
         Relay.refreshPermissions()
         Relay.link?.retryNow()
+        openSoon()
     }
 
     override fun onPause() {
@@ -135,75 +113,49 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
-        started = false
-        displays.unregisterDisplayListener(displayListener)
-        closeSecond()
         super.onStop()
+        showDual()
     }
 
     override fun onDestroy() {
+        displays.unregisterDisplayListener(displayListener)
+        window.decorView.removeCallbacks(openSecond)
+        closeSecond()
         if (now === this) now = null
         super.onDestroy()
     }
 
     // MARK: The second screen
 
-    /**
-     * Opens, moves or closes the second screen, to match the displays there are and what's chosen in Options.
-     *
-     * It's an activity of its own on the other display, as SaveSwap does it, which is known to work on the Thor beside
-     * Thor Wayfinder. Not a Presentation: Wayfinder doesn't count one as an app being open there, so it treats the bottom
-     * screen as unused and blacks it out. Opened whether or not Android calls that display on, which the Thor can have
-     * wrong either way.
-     */
-    private fun updateSecondScreen(again: Boolean = false) {
-        if (!started) return
-        val here = display?.displayId ?: Display.DEFAULT_DISPLAY
-        // The real other screen, not a virtual display another app made (see OtherScreen).
-        val available = OtherScreen.other(this, here)?.displayId?.takeIf { !refused(it) }
-        val wanted = available.takeIf { vm.state.value.useSecond }
-        val at = second?.display?.displayId ?: openedOn
-        if (at != wanted || (again && openedOn == null)) {
-            val had = second != null
-            closeSecond()
-            if (wanted != null) openSecond(wanted)
-            // The other screen may still have the gamepad. This takes it back.
-            else if (had && available != null) startActivity(Intent(this, javaClass), ActivityOptions.makeBasic().setLaunchDisplayId(here).toBundle())
-        }
-        showDual(available != null && !refused(available))
+    // As SaveSwap does it, which works on the Thor: once this screen is up, an ordinary activity is started on the other
+    // display, and it stays there like any app until DropRelay is closed.
+
+    private fun openSoon() {
+        window.decorView.removeCallbacks(openSecond)
+        window.decorView.postDelayed(openSecond, 500)
     }
 
-    private fun openSecond(on: Int) {
-        openedOn = on
+    private fun openSecond() {
+        showDual()
+        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) || notAllowed) return
+        if (!vm.state.value.useSecond || second?.shown == true) return
+        val other = OtherScreen.other(this, display?.displayId ?: Display.DEFAULT_DISPLAY) ?: return
         val intent = Intent(this, SecondActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
-        runCatching { startActivity(intent, ActivityOptions.makeBasic().setLaunchDisplayId(on).toBundle()) }.onFailure {
-            Log.w("DropRelay", "second screen: ${it.javaClass.simpleName}")
-            refusal = on to SystemClock.elapsedRealtime()
-            openedOn = null
-        }
+        runCatching { startActivity(intent, ActivityOptions.makeBasic().setLaunchDisplayId(other.displayId).toBundle()) }
+            .onFailure { Log.w("DropRelay", "second screen", it) }
     }
-
-    private fun refused(on: Int) = refusal?.let { (id, at) -> id == on && SystemClock.elapsedRealtime() - at < 10_000 } == true
 
     private fun closeSecond() {
         val s = second
         second = null
-        openedOn = null
-        s?.finishAndRemoveTask()
+        s?.finish()
+        showDual()
     }
 
-    /** From [SecondActivity], as it's made. False if it isn't wanted: DropRelay was left meanwhile, or it isn't on another screen. */
+    /** From [SecondActivity], as it's made. False if Android put it on this screen instead of the other. */
     internal fun secondOpened(s: SecondActivity): Boolean {
-        val on = openedOn
-        if (!started || on == null) return false
-        if (s.display?.displayId == display?.displayId) {
-            // Android put it on this screen instead. One screen, then.
-            refusal = on to SystemClock.elapsedRealtime()
-            openedOn = null
-            updateSecondScreen()
-            return false
-        }
-        second?.takeIf { it !== s }?.finishAndRemoveTask()
+        if (s.on == display?.displayId) { notAllowed = true; return false }
+        second?.takeIf { it !== s }?.finish()
         second = s
         return true
     }
@@ -212,15 +164,17 @@ class MainActivity : ComponentActivity() {
     internal fun secondChanged(s: SecondActivity, closed: Boolean = false) {
         if (second !== s) return
         if (closed) second = null
-        if (started) showDual(vm.state.value.screens.hasSecond)
+        showDual()
     }
 
-    private fun showDual(available: Boolean) {
+    private fun showDual() {
         val dual = second?.shown == true
-        // This screen stays on too while both are in use, so neither goes dark under the other.
-        if (dual) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        else window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        vm.setDual(dual, available)
+        // Neither screen goes dark while both are in use.
+        val awake = dual && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)
+        for (w in listOfNotNull(window, second?.window)) {
+            if (awake) w.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else w.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+        vm.setDual(dual, OtherScreen.other(this, display?.displayId ?: Display.DEFAULT_DISPLAY) != null)
     }
 
     // MARK: The gamepad
@@ -251,7 +205,7 @@ class MainActivity : ComponentActivity() {
         val idle = s.screens.overlay == null && s.relay.pairing != null
         when (event.keyCode) {
             KeyEvent.KEYCODE_BUTTON_A -> return pass(KeyEvent(event.downTime, event.eventTime, event.action, KeyEvent.KEYCODE_DPAD_CENTER, event.repeatCount))
-            KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BACK -> if (down && !vm.back()) moveTaskToBack(true)
+            KeyEvent.KEYCODE_BUTTON_B, KeyEvent.KEYCODE_BACK -> if (down && !vm.back()) { closeSecond(); moveTaskToBack(true) }
             KeyEvent.KEYCODE_BUTTON_X -> if (down && s.dual) vm.swapScreens()
             KeyEvent.KEYCODE_BUTTON_Y -> if (down && idle) vm.sendClipboard()
             KeyEvent.KEYCODE_BUTTON_START -> if (down && s.relay.pairing != null) vm.show(if (s.screens.overlay == null) Overlay.Options else null)
