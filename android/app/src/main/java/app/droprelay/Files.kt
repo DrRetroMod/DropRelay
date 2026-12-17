@@ -625,7 +625,7 @@ object Confirm {
         onId(id)
         val notifications = app.getSystemService(NotificationManager::class.java)
         notifications.createNotificationChannel(NotificationChannel(CHANNEL, "Incoming files", NotificationManager.IMPORTANCE_HIGH))
-        val open = Intent(app, ConfirmActivity::class.java).putExtra("id", id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val open = Intent(app, ConfirmActivity::class.java).putExtra("id", id).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
         fun reply(choice: Int) = PendingIntent.getBroadcast(
             app, id.hashCode() + choice + 1,
             Intent(app, ConfirmReceiver::class.java).putExtra("id", id).putExtra("choice", choice), PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
@@ -719,6 +719,12 @@ class ConfirmActivity : Activity() {
             }
         }
         return true
+    }
+
+    // Only the question itself fades in and out: this screen around it is invisible, so it doesn't slide.
+    override fun finish() {
+        super.finish()
+        @Suppress("DEPRECATION") overridePendingTransition(0, 0)
     }
 
     override fun onStart() {

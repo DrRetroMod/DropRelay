@@ -137,7 +137,7 @@ class MainActivity : ComponentActivity() {
 
     private fun openSecond() {
         showDual()
-        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) || notAllowed) return
+        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) || notAllowed) return
         if (!vm.state.value.useSecond || second?.shown == true) return
         val other = OtherScreen.other(this, display?.displayId ?: Display.DEFAULT_DISPLAY) ?: return
         val intent = Intent(this, SecondActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
