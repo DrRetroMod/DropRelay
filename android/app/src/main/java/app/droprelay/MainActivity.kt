@@ -92,6 +92,12 @@ class MainActivity : ComponentActivity() {
         showDual()
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        notAllowed = false
+        openSoon()
+    }
+
     private fun hideFromRecents(on: Boolean) {
         // Only this screen's task: the second screen's never shows in recent apps.
         getSystemService(android.app.ActivityManager::class.java)?.appTasks
@@ -137,13 +143,17 @@ class MainActivity : ComponentActivity() {
 
     private fun openSecond() {
         showDual()
-        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) || notAllowed) return
-        if (!vm.state.value.useSecond || second?.shown == true) return
-        val other = OtherScreen.other(this, display?.displayId ?: Display.DEFAULT_DISPLAY) ?: return
+        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) || notAllowed || !vm.state.value.useSecond) return
+        val other = OtherScreen.other(this, display?.displayId ?: Display.DEFAULT_DISPLAY) ?: return say("No other screen found")
+        if (second?.shown == true && second?.display?.displayId == other.displayId) return
+        say("Asked Android to open on screen ${other.displayId}; it hasn't yet")
         val intent = Intent(this, SecondActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
         runCatching { startActivity(intent, ActivityOptions.makeBasic().setLaunchDisplayId(other.displayId).toBundle()) }
-            .onFailure { Log.w("DropRelay", "second screen", it) }
+            .onFailure { Log.w("DropRelay", "second screen", it); say("Android refused screen ${other.displayId}: ${it.javaClass.simpleName} ${it.message.orEmpty().take(120)}") }
     }
+
+    /** What happened with the other screen, shown in Options › Screens. */
+    private fun say(what: String) = vm.setScreenNote("This screen is ${display?.displayId}. $what")
 
     private fun closeSecond() {
         val s = second
@@ -154,7 +164,7 @@ class MainActivity : ComponentActivity() {
 
     /** From [SecondActivity], as it's made. False if Android put it on this screen instead of the other. */
     internal fun secondOpened(s: SecondActivity): Boolean {
-        if (s.on == display?.displayId) { notAllowed = true; return false }
+        if (s.on == display?.displayId) { notAllowed = true; say("Android put the second window on this screen instead"); return false }
         second?.takeIf { it !== s }?.finish()
         second = s
         return true
@@ -164,6 +174,7 @@ class MainActivity : ComponentActivity() {
     internal fun secondChanged(s: SecondActivity, closed: Boolean = false) {
         if (second !== s) return
         if (closed) second = null
+        say(if (closed) "The window on screen ${s.on} was closed" else if (s.shown) "Open on screen ${s.display?.displayId}" else "The window on screen ${s.on} is open but not in view")
         showDual()
     }
 

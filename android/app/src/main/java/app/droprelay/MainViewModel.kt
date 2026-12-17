@@ -25,6 +25,8 @@ data class Screens(
     /** This device has a second screen, whether in use or not. */
     val hasSecond: Boolean = false,
     val useSecond: Boolean = true,
+    /** What happened when the second screen was last opened, for Options. */
+    val note: String? = null,
     /** On a dual-screen handheld, the list and buttons sit on the second (lower) screen. */
     val controlsOnSecond: Boolean = true,
     val overlay: Overlay? = null,
@@ -84,6 +86,8 @@ class MainViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setDual(dual: Boolean, hasSecond: Boolean) = screens.update { it.copy(dual = dual, hasSecond = hasSecond) }
+
+    fun setScreenNote(note: String) = screens.update { it.copy(note = note) }
 
     fun swapScreens() = screens.update { it.copy(controlsOnSecond = !it.controlsOnSecond) }.also { save() }
 

@@ -227,6 +227,9 @@ private fun Options(s: UiState, vm: MainViewModel) {
         Choice("One", !s.screens.useSecond, Modifier.weight(1f)) { vm.setUseSecond(false) }
         Choice("Two", s.screens.useSecond, Modifier.weight(1f)) { vm.setUseSecond(true) }
     }
+    // What Android lists and what happened, so a bottom screen that stays dark can be explained.
+    val screens = LocalContext.current.let { context -> remember(s.screens.note, s.screens.hasSecond) { app.droprelay.OtherScreen.describe(context) } }
+    if ('\n' in screens) Option("") { Label(listOfNotNull(s.screens.note, screens).joinToString("\n"), Modifier.weight(1f), Muted, size = 12, lines = 10) }
     Themes()
     val pickFolder = rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) Relay.setSaveFolder(uri)
