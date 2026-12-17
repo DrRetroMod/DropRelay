@@ -35,7 +35,7 @@
         android:allowBackup="false"
         android:dataExtractionRules="@xml/no_backup"
         android:fullBackupContent="false"
-        android:icon="@mipmap/ic_launcher_relay"
+        android:icon="@mipmap/ic_launcher_sunset"
         android:label="DropRelay"
         android:supportsRtl="true"
         android:theme="@style/Theme.DropRelay"
@@ -62,7 +62,19 @@
             android:name=".Launcher_relay"
             android:enabled="true"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher_relay"
+            android:icon="@mipmap/ic_launcher_sunset"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+        <!-- Also Sunset: the entry of anyone who chose it before it was the default. Without it they would lose the icon. -->
+        <activity-alias
+            android:name=".Launcher_sunset"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_sunset"
             android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -70,10 +82,10 @@
             </intent-filter>
         </activity-alias>
         <activity-alias
-            android:name=".Launcher_sunset"
+            android:name=".Launcher_ocean"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher_sunset"
+            android:icon="@mipmap/ic_launcher_ocean"
             android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

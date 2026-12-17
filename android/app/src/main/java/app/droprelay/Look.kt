@@ -20,11 +20,15 @@ enum class Palette(
     /** Android devices. */
     val droid: Color,
 ) {
-    RELAY("relay", "Relay", Color(0xFF1B1A1F), Color(0xFF26252B), Color(0xFF37363E), Color(0xFFFFFFFF), Color(0xFFAAA6B4), Color(0xFFFF8A1F), Color(0xFFFFFFFF)),
+    /** The default, and the first one in Options. */
     SUNSET("sunset", "Sunset", Color(0xFF1A1315), Color(0xFF261C1F), Color(0xFF36282C), Color(0xFFF7EFEA), Color(0xFFB9A8A3), Color(0xFFFF8A65), Color(0xFFFFD166)),
+    OCEAN("ocean", "Ocean", Color(0xFF10161E), Color(0xFF18212C), Color(0xFF263342), Color(0xFFEEF4FA), Color(0xFFA0AFBF), Color(0xFF4DA3FF), Color(0xFF8BE0C8)),
     GRAPE("grape", "Grape", Color(0xFF15121C), Color(0xFF1F1A29), Color(0xFF2E2740), Color(0xFFF2EFF7), Color(0xFFADA6BD), Color(0xFFB39DFF), Color(0xFFFF8AC8)),
     MINT("mint", "Mint", Color(0xFF0F1917), Color(0xFF182522), Color(0xFF243532), Color(0xFFEEF5F2), Color(0xFFA0B5AF), Color(0xFF4FD1C5), Color(0xFFC6F36B)),
     MONO("mono", "Mono", Color(0xFF111111), Color(0xFF1C1C1C), Color(0xFF2B2B2B), Color(0xFFF2F2F2), Color(0xFFA6A6A6), Color(0xFFF2F2F2), Color(0xFF8C8C8C));
+
+    /** The launcher entry's name. Sunset's is the one every install starts with, named after the default before it. */
+    val entry: String get() = if (this == SUNSET) "relay" else id
 
     /** The logo's front clip. The rest of the logo is [ink] on [ground], in every theme. Mono's is grey, to tell it from the rest. */
     val clip: Color get() = if (this == MONO) droid else apple
@@ -32,12 +36,12 @@ enum class Palette(
 
 /** The chosen theme. Screens and the logo read it, and redraw when it changes. */
 object Look {
-    var palette by mutableStateOf(Palette.RELAY)
+    var palette by mutableStateOf(Palette.SUNSET)
         private set
 
     fun init(context: Context) {
         val id = context.getSharedPreferences("settings", Context.MODE_PRIVATE).getString("theme", null)
-        palette = Palette.entries.firstOrNull { it.id == id } ?: Palette.RELAY
+        palette = Palette.entries.firstOrNull { it.id == id } ?: Palette.SUNSET
     }
 
     fun choose(context: Context, choice: Palette) {
@@ -49,10 +53,14 @@ object Look {
         val packages = context.packageManager
         Palette.entries.forEach { p ->
             packages.setComponentEnabledSetting(
-                ComponentName(context, "app.droprelay.Launcher_${p.id}"),
+                ComponentName(context, "app.droprelay.Launcher_${p.entry}"),
                 if (p == choice) PackageManager.COMPONENT_ENABLED_STATE_ENABLED else PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
                 PackageManager.DONT_KILL_APP,
             )
         }
+        // Sunset's own entry from before it was the default.
+        packages.setComponentEnabledSetting(
+            ComponentName(context, "app.droprelay.Launcher_sunset"), PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP,
+        )
     }
 }

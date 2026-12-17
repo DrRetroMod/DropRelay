@@ -1,5 +1,5 @@
 <resources>
-    <color name="ground">#1B1A1F</color>
+    <color name="ground">#1A1315</color>
     <style name="Theme.DropRelay" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/ground</item>
         <item name="android:statusBarColor">@android:color/transparent</item>

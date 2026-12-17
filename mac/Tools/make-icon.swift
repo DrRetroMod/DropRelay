@@ -8,8 +8,8 @@ func color(_ hex: UInt32) -> NSColor {
     NSColor(srgbRed: CGFloat(hex >> 16 & 0xFF) / 255, green: CGFloat(hex >> 8 & 0xFF) / 255, blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
 }
 
-// The Relay theme's colours (Look.swift): the same black, white and orange as SaveSwap.
-let ground = color(0x1B1A1F), ink = color(0xFFFFFF), apple = color(0xFF8A1F)
+// The Sunset theme's colours (Look.swift), the default.
+let ground = color(0x1A1315), ink = color(0xF7EFEA), apple = color(0xFF8A65)
 
 func draw(_ px: Int) -> Data {
     let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: px, pixelsHigh: px, bitsPerSample: 8, samplesPerPixel: 4,

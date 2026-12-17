@@ -5,7 +5,8 @@ struct Panel: View {
     @EnvironmentObject var relay: Relay
     @State private var confirmReset = false
     @State private var unpairing: Relay.Device?
-    @State private var choosingTheme = false
+    /// The row of themes, shown until it is turned off in the gear menu. Remembered, so an update does not hide it.
+    @AppStorage("showThemes") private var choosingTheme = true
     @State private var rowHeights: [Int: CGFloat] = [:]
     @State private var dropping = false
 

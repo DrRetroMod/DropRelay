@@ -45,7 +45,7 @@ class MacFolder : DocumentsProvider() {
             add(Root.COLUMN_DOCUMENT_ID, ROOT)
             add(Root.COLUMN_TITLE, Relay.state.value.macName ?: pairing.name)
             add(Root.COLUMN_SUMMARY, "Files copied here go to your Mac")
-            add(Root.COLUMN_ICON, R.mipmap.ic_launcher_relay)
+            add(Root.COLUMN_ICON, R.mipmap.ic_launcher_sunset)
             add(Root.COLUMN_FLAGS, Root.FLAG_SUPPORTS_CREATE or Root.FLAG_SUPPORTS_IS_CHILD)
             add(Root.COLUMN_MIME_TYPES, "*/*")
         }

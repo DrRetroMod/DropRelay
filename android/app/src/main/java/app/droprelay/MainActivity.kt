@@ -48,7 +48,12 @@ class MainActivity : ComponentActivity() {
     private var second: SecondActivity? = null
     /** Android put the second screen on this one's display: it doesn't allow it, so it isn't tried again. */
     private var notAllowed = false
+    /** It has been asked for and isn't up yet. This screen already shows its half, so nothing moves when it appears. */
+    private var opening = false
+    /** Android has been asked, so asking again would open it twice. */
+    private var asked = false
     private val openSecond = Runnable { openSecond() }
+    private val gaveUp = Runnable { settled(); showDual() }
 
     private val displayListener = object : DisplayManager.DisplayListener {
         override fun onDisplayAdded(id: Int) { notAllowed = false; openSoon() }
@@ -61,6 +66,8 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         now = this
         displays.registerDisplayListener(displayListener, null)
+        opening = wanted() != null
+        showDual()
         enableEdgeToEdge(SystemBarStyle.dark(Color.TRANSPARENT), SystemBarStyle.dark(Color.TRANSPARENT))
         setContent {
             val s by vm.state.collectAsStateWithLifecycle()
@@ -126,6 +133,7 @@ class MainActivity : ComponentActivity() {
     override fun onDestroy() {
         displays.unregisterDisplayListener(displayListener)
         window.decorView.removeCallbacks(openSecond)
+        window.decorView.removeCallbacks(gaveUp)
         closeSecond()
         if (now === this) now = null
         super.onDestroy()
@@ -136,22 +144,39 @@ class MainActivity : ComponentActivity() {
     // As SaveSwap does it, which works on the Thor: once this screen is up, an ordinary activity is started on the other
     // display, and it stays there like any app until DropRelay is closed.
 
+    /** The display to use, if there is one and two screens are chosen. */
+    private fun wanted(): Display? =
+        if (notAllowed || !vm.state.value.useSecond) null else OtherScreen.other(this, display?.displayId ?: Display.DEFAULT_DISPLAY)
+
+    /** It's up, or it isn't coming. */
+    private fun settled() {
+        opening = false
+        asked = false
+        window.decorView.removeCallbacks(gaveUp)
+    }
+
+    /** Posted, so it runs once this screen is up. */
     private fun openSoon() {
         window.decorView.removeCallbacks(openSecond)
-        window.decorView.postDelayed(openSecond, 500)
+        window.decorView.post(openSecond)
     }
 
     private fun openSecond() {
+        if (asked) return
+        val other = wanted()
+        opening = other != null && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) &&
+            !(second?.shown == true && second?.display?.displayId == other.displayId)
         showDual()
-        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) || notAllowed || !vm.state.value.useSecond) return
-        val other = OtherScreen.other(this, display?.displayId ?: Display.DEFAULT_DISPLAY) ?: return
-        if (second?.shown == true && second?.display?.displayId == other.displayId) return
+        if (other == null || !opening) return
+        asked = true
+        window.decorView.postDelayed(gaveUp, 4000)
         val intent = Intent(this, SecondActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
         runCatching { startActivity(intent, ActivityOptions.makeBasic().setLaunchDisplayId(other.displayId).toBundle()) }
-            .onFailure { Log.w("DropRelay", "second screen", it) }
+            .onFailure { Log.w("DropRelay", "second screen", it); gaveUp.run() }
     }
 
     private fun closeSecond() {
+        settled()
         val s = second
         second = null
         s?.finish()
@@ -160,7 +185,9 @@ class MainActivity : ComponentActivity() {
 
     /** From [SecondActivity], as it's made. False if Android put it on this screen instead of the other. */
     internal fun secondOpened(s: SecondActivity): Boolean {
-        if (s.on == display?.displayId) { notAllowed = true; return false }
+        if (s.on == display?.displayId) { notAllowed = true; gaveUp.run(); return false }
+        // One screen was chosen while it was opening.
+        if (!vm.state.value.useSecond) return false
         second?.takeIf { it !== s }?.finish()
         second = s
         return true
@@ -170,6 +197,7 @@ class MainActivity : ComponentActivity() {
     internal fun secondChanged(s: SecondActivity, closed: Boolean = false) {
         if (second !== s) return
         if (closed) second = null
+        if (s.shown) settled()
         showDual()
     }
 
@@ -180,7 +208,7 @@ class MainActivity : ComponentActivity() {
         for (w in listOfNotNull(window, second?.window)) {
             if (awake) w.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) else w.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         }
-        vm.setDual(dual, OtherScreen.other(this, display?.displayId ?: Display.DEFAULT_DISPLAY) != null)
+        vm.setDual(opening || dual, OtherScreen.other(this, display?.displayId ?: Display.DEFAULT_DISPLAY) != null)
     }
 
     // MARK: The gamepad

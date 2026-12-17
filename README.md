@@ -58,7 +58,7 @@ Bluetooth is slower than Wi-Fi and reaches about a room or two, which is plenty 
 
 ## Themes
 
-There are five colour themes: Relay, Sunset, Grape, Mint and Mono. Each changes the colours, the logo and the app icon. On Android, open **Options › Theme**. On the Mac, open the gear menu and turn on **Theme colours**. The home screen or Finder may take a moment to show the new icon.
+There are five colour themes: Sunset (the default), Ocean, Grape, Mint and Mono. Each changes the colours, the logo and the app icon. On Android, open **Options › Theme**. On the Mac, they're in a row at the bottom of the DropRelay menu; **Theme colours** in the gear menu hides or shows it. The home screen or Finder may take a moment to show the new icon.
 
 ## Keeping it running on Android
 

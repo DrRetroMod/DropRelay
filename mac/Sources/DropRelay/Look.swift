@@ -4,7 +4,8 @@ import SwiftUI
 /// The colour themes. Each sets the panel's colours, the logo, and the app's icon. The same themes, with the same
 /// colours, are in the Android app.
 enum Palette: String, CaseIterable, Identifiable {
-    case relay, sunset, grape, mint, mono
+    /// The first is the default.
+    case sunset, ocean, grape, mint, mono
 
     var id: String { rawValue }
     var label: String { rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
@@ -12,8 +13,8 @@ enum Palette: String, CaseIterable, Identifiable {
     /// ground, panel, raised, ink, muted, apple, android.
     private var hex: (UInt32, UInt32, UInt32, UInt32, UInt32, UInt32, UInt32) {
         switch self {
-        case .relay: (0x1B1A1F, 0x26252B, 0x37363E, 0xFFFFFF, 0xAAA6B4, 0xFF8A1F, 0xFFFFFF)
         case .sunset: (0x1A1315, 0x261C1F, 0x36282C, 0xF7EFEA, 0xB9A8A3, 0xFF8A65, 0xFFD166)
+        case .ocean: (0x10161E, 0x18212C, 0x263342, 0xEEF4FA, 0xA0AFBF, 0x4DA3FF, 0x8BE0C8)
         case .grape: (0x15121C, 0x1F1A29, 0x2E2740, 0xF2EFF7, 0xADA6BD, 0xB39DFF, 0xFF8AC8)
         case .mint: (0x0F1917, 0x182522, 0x243532, 0xEEF5F2, 0xA0B5AF, 0x4FD1C5, 0xC6F36B)
         case .mono: (0x111111, 0x1C1C1C, 0x2B2B2B, 0xF2F2F2, 0xA6A6A6, 0xF2F2F2, 0x8C8C8C)
@@ -46,7 +47,7 @@ final class Look: ObservableObject {
     }
 
     private init() {
-        palette = Palette(rawValue: UserDefaults.standard.string(forKey: "theme") ?? "") ?? .relay
+        palette = Palette(rawValue: UserDefaults.standard.string(forKey: "theme") ?? "") ?? .sunset
         AppIcon.apply(palette)
     }
 }
@@ -62,11 +63,11 @@ enum AppIcon {
     static func apply(_ palette: Palette) {
         let image = draw(palette)
         NSApp?.applicationIconImage = image
-        // The built-in icon is the Relay theme, so that one needs no custom icon. Finder may take a moment to
+        // The built-in icon is the Sunset theme, so that one needs no custom icon. Finder may take a moment to
         // catch up. Fails quietly if the app sits somewhere it can't write to.
         let bundle = Bundle.main.bundlePath
         guard bundle.hasSuffix(".app") else { return }
-        NSWorkspace.shared.setIcon(palette == .relay ? nil : image, forFile: bundle, options: [])
+        NSWorkspace.shared.setIcon(palette == .sunset ? nil : image, forFile: bundle, options: [])
     }
 
     /// The same drawing as Tools/make-icon.swift.
