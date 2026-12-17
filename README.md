@@ -56,9 +56,6 @@ DropRelay uses your Wi-Fi when it can, and Bluetooth when it can't: out of range
 
 Bluetooth is slower than Wi-Fi and reaches about a room or two, which is plenty for text. Apple's own Universal Clipboard works in a similar way: Bluetooth to notice a copy nearby, and a direct Wi-Fi link to carry it.
 
-> [!NOTE]
-> Bluetooth is new in this beta and hasn't been tried on a real Android device yet.
-
 ## Themes
 
 There are five colour themes: Relay, Sunset, Grape, Mint and Mono. Each changes the colours, the logo and the app icon. On Android, open **Options › Theme**. On the Mac, open the gear menu and turn on **Theme colours**. The home screen or Finder may take a moment to show the new icon.
