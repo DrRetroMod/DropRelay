@@ -4,13 +4,20 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 # One build for each kind of Mac, in separate folders so they don't trip over each other, then joined.
-swift build -c release --arch arm64
-swift build -c release --triple x86_64-apple-macosx14.0 --scratch-path .build-x86
+# Swift says where it puts them, since that has moved between versions. Any earlier program is deleted first, so a build
+# that lands somewhere else stops here instead of packaging an old one.
+ARM=(-c release --arch arm64)
+X86=(-c release --triple x86_64-apple-macosx14.0 --scratch-path .build-x86)
+ARM_BIN="$(swift build "${ARM[@]}" --show-bin-path)/DropRelay"
+X86_BIN="$(swift build "${X86[@]}" --show-bin-path)/DropRelay"
+rm -f "$ARM_BIN" "$X86_BIN"
+swift build "${ARM[@]}"
+swift build "${X86[@]}"
 
 APP=build/DropRelay.app
 rm -rf "$APP" build/AppIcon.iconset
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-lipo -create .build/arm64-apple-macosx/release/DropRelay .build-x86/x86_64-apple-macosx/release/DropRelay -output "$APP/Contents/MacOS/DropRelay"
+lipo -create "$ARM_BIN" "$X86_BIN" -output "$APP/Contents/MacOS/DropRelay"
 cp Resources/Info.plist "$APP/Contents/"
 
 # The small helper that puts files on the clipboard (Tools/dropclip.swift), one build for each kind of Mac.
