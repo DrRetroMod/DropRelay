@@ -10,7 +10,7 @@ Brings an Android device into your Apple clipboard, and carries files too. Copy 
 DropRelay is a fork of [ClipRelay](https://github.com/DrRetroMod/ClipRelay) that adds sending files, folders, media and apps. It keeps ClipRelay's pairing, encryption, Bluetooth backup, updater, themes, dual-screen layout and gamepad controls.
 
 > [!WARNING]
-> **DropRelay is still in beta.** It works, but it could have bugs. It has been built for a Mac and Android, but file transfer hasn't yet been tried end to end on a real Mac and a real Android device, such as the AYN Thor.
+> **DropRelay is still in beta.** It works, but it could have bugs.
 
 > [!NOTE]
 > **Written with AI, but with love and lots of testing.** DropRelay's code is written with Claude, Anthropic's AI, and every feature is shaped and tried out by hand before it's released.
