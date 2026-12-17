@@ -29,11 +29,4 @@ object OtherScreen {
     /** The screen besides [here] that someone can see, or null. */
     fun other(context: Context, here: Int): Display? =
         all(context).filter { it.displayId != here && score(it) != null }.maxByOrNull { score(it)!! }
-
-    /** Every display Android lists, for Options: its number, name, type and state. */
-    fun describe(context: Context): String = all(context).joinToString("\n") { d ->
-        val type = when (type(d)) { 1 -> "built in"; 2 -> "plugged in"; 3 -> "wireless"; 4 -> "overlay"; 5 -> "virtual"; null -> "type unknown"; else -> "type ${type(d)}" }
-        val state = when (d.state) { Display.STATE_ON -> "on"; Display.STATE_OFF -> "off"; else -> "state ${d.state}" }
-        "Screen ${d.displayId}: ${d.name}, $type, $state"
-    }
 }

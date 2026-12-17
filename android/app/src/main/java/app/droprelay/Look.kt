@@ -15,16 +15,19 @@ import androidx.compose.ui.graphics.Color
 enum class Palette(
     val id: String, val label: String,
     val ground: Color, val panel: Color, val raised: Color, val ink: Color, val muted: Color,
-    /** Apple devices, the front clip, and the main buttons. */
+    /** Apple devices, and the main buttons. */
     val apple: Color,
-    /** Android devices, and the back clip. */
+    /** Android devices. */
     val droid: Color,
 ) {
     RELAY("relay", "Relay", Color(0xFF1B1A1F), Color(0xFF26252B), Color(0xFF37363E), Color(0xFFFFFFFF), Color(0xFFAAA6B4), Color(0xFFFF8A1F), Color(0xFFFFFFFF)),
     SUNSET("sunset", "Sunset", Color(0xFF1A1315), Color(0xFF261C1F), Color(0xFF36282C), Color(0xFFF7EFEA), Color(0xFFB9A8A3), Color(0xFFFF8A65), Color(0xFFFFD166)),
     GRAPE("grape", "Grape", Color(0xFF15121C), Color(0xFF1F1A29), Color(0xFF2E2740), Color(0xFFF2EFF7), Color(0xFFADA6BD), Color(0xFFB39DFF), Color(0xFFFF8AC8)),
     MINT("mint", "Mint", Color(0xFF0F1917), Color(0xFF182522), Color(0xFF243532), Color(0xFFEEF5F2), Color(0xFFA0B5AF), Color(0xFF4FD1C5), Color(0xFFC6F36B)),
-    MONO("mono", "Mono", Color(0xFF111111), Color(0xFF1C1C1C), Color(0xFF2B2B2B), Color(0xFFF2F2F2), Color(0xFFA6A6A6), Color(0xFFF2F2F2), Color(0xFF8C8C8C)),
+    MONO("mono", "Mono", Color(0xFF111111), Color(0xFF1C1C1C), Color(0xFF2B2B2B), Color(0xFFF2F2F2), Color(0xFFA6A6A6), Color(0xFFF2F2F2), Color(0xFF8C8C8C));
+
+    /** The logo's front clip. The rest of the logo is [ink] on [ground], in every theme. Mono's is grey, to tell it from the rest. */
+    val clip: Color get() = if (this == MONO) droid else apple
 }
 
 /** The chosen theme. Screens and the logo read it, and redraw when it changes. */

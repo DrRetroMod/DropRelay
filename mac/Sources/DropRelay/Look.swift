@@ -9,14 +9,14 @@ enum Palette: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var label: String { rawValue.prefix(1).uppercased() + rawValue.dropFirst() }
 
-    /// ground, panel, raised, ink, muted, apple, android, and the lighter top of the icon's tile.
-    private var hex: (UInt32, UInt32, UInt32, UInt32, UInt32, UInt32, UInt32, UInt32) {
+    /// ground, panel, raised, ink, muted, apple, android.
+    private var hex: (UInt32, UInt32, UInt32, UInt32, UInt32, UInt32, UInt32) {
         switch self {
-        case .relay: (0x1B1A1F, 0x26252B, 0x37363E, 0xFFFFFF, 0xAAA6B4, 0xFF8A1F, 0xFFFFFF, 0x1B1A1F)
-        case .sunset: (0x1A1315, 0x261C1F, 0x36282C, 0xF7EFEA, 0xB9A8A3, 0xFF8A65, 0xFFD166, 0x33242A)
-        case .grape: (0x15121C, 0x1F1A29, 0x2E2740, 0xF2EFF7, 0xADA6BD, 0xB39DFF, 0xFF8AC8, 0x2A2238)
-        case .mint: (0x0F1917, 0x182522, 0x243532, 0xEEF5F2, 0xA0B5AF, 0x4FD1C5, 0xC6F36B, 0x1C302C)
-        case .mono: (0x111111, 0x1C1C1C, 0x2B2B2B, 0xF2F2F2, 0xA6A6A6, 0xF2F2F2, 0x8C8C8C, 0x262626)
+        case .relay: (0x1B1A1F, 0x26252B, 0x37363E, 0xFFFFFF, 0xAAA6B4, 0xFF8A1F, 0xFFFFFF)
+        case .sunset: (0x1A1315, 0x261C1F, 0x36282C, 0xF7EFEA, 0xB9A8A3, 0xFF8A65, 0xFFD166)
+        case .grape: (0x15121C, 0x1F1A29, 0x2E2740, 0xF2EFF7, 0xADA6BD, 0xB39DFF, 0xFF8AC8)
+        case .mint: (0x0F1917, 0x182522, 0x243532, 0xEEF5F2, 0xA0B5AF, 0x4FD1C5, 0xC6F36B)
+        case .mono: (0x111111, 0x1C1C1C, 0x2B2B2B, 0xF2F2F2, 0xA6A6A6, 0xF2F2F2, 0x8C8C8C)
         }
     }
 
@@ -25,11 +25,12 @@ enum Palette: String, CaseIterable, Identifiable {
     var raised: UInt32 { hex.2 }
     var ink: UInt32 { hex.3 }
     var muted: UInt32 { hex.4 }
-    /// Apple devices, the front clip, and the main buttons.
+    /// Apple devices, and the main buttons.
     var apple: UInt32 { hex.5 }
-    /// Android devices, and the back clip.
+    /// Android devices.
     var android: UInt32 { hex.6 }
-    var tileTop: UInt32 { hex.7 }
+    /// The logo's front clip. The rest of the logo is ink on ground, in every theme. Mono's is grey, to tell it from the rest.
+    var clip: UInt32 { self == .mono ? android : apple }
 }
 
 /// The chosen theme. Main thread only.
@@ -75,7 +76,7 @@ enum AppIcon {
             let inset = size * 100 / 1024
             let tile = NSRect(x: inset, y: inset, width: size - inset * 2, height: size - inset * 2)
             let shape = NSBezierPath(roundedRect: tile, xRadius: tile.width * 0.225, yRadius: tile.width * 0.225)
-            NSGradient(starting: NSColor(hex: p.tileTop), ending: ground)!.draw(in: shape, angle: -90)
+            ground.setFill(); shape.fill()
 
             let s = tile.width * 0.62 / 72
             let ox = tile.midX - 36 * s + 2 * s, oy = tile.midY + 36 * s
@@ -85,9 +86,9 @@ enum AppIcon {
             c.move(to: pt(0, 0)); [pt(52, 0), pt(52, 13), pt(13, 13), pt(13, 59), pt(52, 59), pt(52, 72), pt(0, 72)].forEach { c.line(to: $0) }
             c.close()
             NSColor(hex: p.ink).setFill(); c.fill()
-            NSColor(hex: p.android).setFill(); NSBezierPath(roundedRect: r(38, 17, 34, 26), xRadius: 3 * s, yRadius: 3 * s).fill()
+            NSBezierPath(roundedRect: r(38, 17, 34, 26), xRadius: 3 * s, yRadius: 3 * s).fill()
             ground.setFill(); NSBezierPath(roundedRect: r(23.5, 28.5, 43, 33), xRadius: 5 * s, yRadius: 5 * s).fill()
-            NSColor(hex: p.apple).setFill(); NSBezierPath(roundedRect: r(26, 31, 38, 28), xRadius: 3 * s, yRadius: 3 * s).fill()
+            NSColor(hex: p.clip).setFill(); NSBezierPath(roundedRect: r(26, 31, 38, 28), xRadius: 3 * s, yRadius: 3 * s).fill()
             ground.setFill(); NSBezierPath(roundedRect: r(37, 27, 16, 8), xRadius: 2 * s, yRadius: 2 * s).fill()
             return true
         }

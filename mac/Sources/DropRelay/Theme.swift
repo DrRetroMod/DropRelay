@@ -48,9 +48,9 @@ struct Logo: View {
             c.addLines(Mark.c.map { CGPoint(x: $0.x * s, y: $0.y * s) })
             c.closeSubpath()
             context.fill(c, with: .color(Color(hex: p.ink)))
-            context.fill(Path(roundedRect: scaled(Mark.back), cornerRadius: 3 * s), with: .color(Color(hex: p.android)))
+            context.fill(Path(roundedRect: scaled(Mark.back), cornerRadius: 3 * s), with: .color(Color(hex: p.ink)))
             context.fill(Path(roundedRect: scaled(Mark.front).insetBy(dx: -2.5 * s, dy: -2.5 * s), cornerRadius: 5 * s), with: .color(ground))
-            context.fill(Path(roundedRect: scaled(Mark.front), cornerRadius: 3 * s), with: .color(Color(hex: p.apple)))
+            context.fill(Path(roundedRect: scaled(Mark.front), cornerRadius: 3 * s), with: .color(Color(hex: p.clip)))
             context.fill(Path(roundedRect: scaled(Mark.tab), cornerRadius: 2 * s), with: .color(ground))
         }
         .frame(width: size, height: size)

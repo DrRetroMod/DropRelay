@@ -163,9 +163,9 @@ fun DrawScope.drawMark(slide: Float = 1f, p: Palette = Look.palette) {
         drawRoundRect(color, Offset(ox + (x + dx) * s, oy + y * s), Size(w * s, h * s), CornerRadius(r * s))
     val back = (1 - slide) * -24f
     val front = (1 - slide) * -18f
-    rect(38f, 17f, 34f, 26f, 3f, p.droid, back)
+    rect(38f, 17f, 34f, 26f, 3f, p.ink, back)
     rect(23.5f, 28.5f, 43f, 33f, 5f, p.ground, front)
-    rect(26f, 31f, 38f, 28f, 3f, p.apple, front)
+    rect(26f, 31f, 38f, 28f, 3f, p.clip, front)
     rect(37f, 27f, 16f, 8f, 2f, p.ground, front)
     // The C goes on top, so the clips seem to come out of it.
     val c = Path().apply {

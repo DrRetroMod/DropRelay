@@ -9,7 +9,7 @@ func color(_ hex: UInt32) -> NSColor {
 }
 
 // The Relay theme's colours (Look.swift): the same black, white and orange as SaveSwap.
-let ground = color(0x1B1A1F), groundTop = ground, ink = color(0xFFFFFF), apple = color(0xFF8A1F), android = color(0xFFFFFF)
+let ground = color(0x1B1A1F), ink = color(0xFFFFFF), apple = color(0xFF8A1F)
 
 func draw(_ px: Int) -> Data {
     let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: px, pixelsHigh: px, bitsPerSample: 8, samplesPerPixel: 4,
@@ -21,7 +21,7 @@ func draw(_ px: Int) -> Data {
     let inset = size * 100 / 1024
     let tile = NSRect(x: inset, y: inset, width: size - inset * 2, height: size - inset * 2)
     let shape = NSBezierPath(roundedRect: tile, xRadius: tile.width * 0.225, yRadius: tile.width * 0.225)
-    NSGradient(starting: groundTop, ending: ground)!.draw(in: shape, angle: -90)
+    ground.setFill(); shape.fill()
 
     // The mark on its 72 grid, flipped so y runs down like the SVG.
     let s = tile.width * 0.62 / 72
@@ -33,7 +33,7 @@ func draw(_ px: Int) -> Data {
     c.move(to: p(0, 0)); [p(52, 0), p(52, 13), p(13, 13), p(13, 59), p(52, 59), p(52, 72), p(0, 72)].forEach { c.line(to: $0) }
     c.close()
     ink.setFill(); c.fill()
-    android.setFill(); NSBezierPath(roundedRect: r(38, 17, 34, 26), xRadius: 3 * s, yRadius: 3 * s).fill()
+    NSBezierPath(roundedRect: r(38, 17, 34, 26), xRadius: 3 * s, yRadius: 3 * s).fill()
     ground.setFill(); NSBezierPath(roundedRect: r(23.5, 28.5, 43, 33), xRadius: 5 * s, yRadius: 5 * s).fill()
     apple.setFill(); NSBezierPath(roundedRect: r(26, 31, 38, 28), xRadius: 3 * s, yRadius: 3 * s).fill()
     ground.setFill(); NSBezierPath(roundedRect: r(37, 27, 16, 8), xRadius: 2 * s, yRadius: 2 * s).fill()
