@@ -16,7 +16,8 @@ class DebugHook : BroadcastReceiver() {
         thread {
             try {
                 when (intent.action) {
-                    "paste" -> {
+                    // Apart from this broadcast, which waiting for the answer would hold up.
+                    "paste" -> thread {
                         val shelf = Files.shelf ?: run { Log.i("DropTest", "paste: nothing on the shelf"); return@thread }
                         for (item in shelf.items) {
                             val uri = Uri.Builder().scheme("content").authority(Files.AUTHORITY).appendPath(shelf.id).appendPath(item.id).appendPath(Files.shownName(item)).build()
@@ -76,6 +77,12 @@ class DebugHook : BroadcastReceiver() {
                         file.outputStream().use { b.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) }
                         true
                     }
+                    // A file copied on the Mac, offered here for a paste. There's nothing behind it.
+                    "copied" -> android.os.Handler(context.mainLooper).post {
+                        Files.received(Wire("offer", id = "copy-" + System.currentTimeMillis(), name = "Test Mac", items = listOf(Item("one", "Holiday photo.jpg", 4_200_000, false))))
+                    }
+                    // Paired with a made-up Mac that's never found, to see the paired screens.
+                    "pair" -> Relay.pair(Pairing.parse("droprelay://pair?k=${"A".repeat(43)}&n=Test%20Mac&a=127.0.0.1&p=9")!!)
                     "send" -> {
                         val file = File(intent.getStringExtra("path")!!)
                         Files.offer(listOf(Uri.fromFile(file)), push = intent.getBooleanExtra("push", true)) { Log.i("DropTest", "send: $it") }

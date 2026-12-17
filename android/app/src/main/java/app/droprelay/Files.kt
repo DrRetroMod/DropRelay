@@ -20,8 +20,10 @@ import android.database.MatrixCursor
 import android.net.Uri
 import android.os.Bundle
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
 import android.provider.MediaStore
 import android.provider.OpenableColumns
+import android.provider.Settings
 import android.util.Base64
 import android.view.KeyEvent
 import android.webkit.MimeTypeMap
@@ -69,6 +71,8 @@ object Files {
 
     /** What another device offered, waiting on this device's clipboard. One paste, then it's gone. */
     class Shelf(val id: String, val from: String, val items: List<Item>) {
+        /** When it arrived. */
+        val at = SystemClock.elapsedRealtime()
         var approved = false
         val started = HashSet<String>()
         val done = HashSet<String>()
@@ -425,6 +429,8 @@ object Files {
 
     /** A file manager pasted: confirm once, then stream. Called from the provider, on a binder thread. */
     fun open(batch: Shelf, item: Item): ParcelFileDescriptor {
+        // Pasting answers "Save it now?", so that question goes and only the one about the paste is asked.
+        Confirm.dismiss(copyPrompt)
         synchronized(batch) {
             if (!batch.started.add(item.id)) throw FileNotFoundException("Already pasted")
             if (!batch.approved) {
@@ -531,6 +537,8 @@ class DropProvider : ContentProvider() {
 
     // Android's clipboard preview opens what's copied to draw a thumbnail. That isn't a paste: it mustn't ask, fetch or
     // use up the one paste, and making it wait on the question hangs System UI. So previews and System UI get nothing.
+    // Nor does the keyboard, which opens every copy for its own suggestion (Gboard does, as it arrives), or anything else
+    // that opens it the moment it arrives: nobody pastes that fast. Each used to ask "Receive…?" a second time.
     override fun openTypedAssetFile(uri: Uri, mimeTypeFilter: String, opts: Bundle?): AssetFileDescriptor? {
         if (opts?.containsKey(ContentResolver.EXTRA_SIZE) == true) throw FileNotFoundException("No previews")
         return super.openTypedAssetFile(uri, mimeTypeFilter, opts)
@@ -538,17 +546,28 @@ class DropProvider : ContentProvider() {
 
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor {
         if (mode != "r") throw FileNotFoundException("Read only")
-        if (callingPackage == "com.android.systemui") throw FileNotFoundException("No previews")
+        if (callingPackage == "com.android.systemui" || callingPackage == keyboard()) throw FileNotFoundException("No previews")
         val (batch, item) = find(uri) ?: throw FileNotFoundException("No longer available")
+        if (SystemClock.elapsedRealtime() - batch.at < 1_000) throw FileNotFoundException("No previews")
         return Files.open(batch, item)
     }
+
+    /** The app of the keyboard in use, the only one Android lets read the clipboard in the background. */
+    private fun keyboard(): String? = runCatching {
+        Settings.Secure.getString(context!!.contentResolver, Settings.Secure.DEFAULT_INPUT_METHOD)?.substringBefore('/')
+    }.getOrNull()
 
     override fun insert(uri: Uri, values: ContentValues?): Uri? = null
     override fun update(uri: Uri, values: ContentValues?, selection: String?, args: Array<String>?) = 0
     override fun delete(uri: Uri, selection: String?, args: Array<String>?) = 0
 }
 
-/** "Receive photo.jpg (4 MB) from Mac?" Accept with A (or Enter), decline with B. Also a notification, for when the screen can't open. */
+/**
+ * "Receive photo.jpg (4 MB) from Mac?" Accept with A (or Enter), decline with B.
+ *
+ * Asked in one place at a time. The question goes up on screen; a second one waits its turn behind it. Notifications are
+ * only for when none is on screen: Android didn't let it open, or it was left without an answer.
+ */
 object Confirm {
     const val NO = 0
     const val YES = 1
@@ -558,16 +577,34 @@ object Confirm {
         val answer = CompletableFuture<Int>()
         /** For [OTHER]: the folder picked. */
         @Volatile var folder: Uri? = null
-        /** The question is up on screen, so no notification is needed. */
-        @Volatile var onScreen = false
+        /** It's had its chance to open on screen, so it may be a notification. */
+        internal var late = false
         internal var notify: () -> Unit = {}
         internal var unnotify: () -> Unit = {}
     }
 
-    /** The on-screen question is showing: take the notification away. */
-    fun shown(id: String) { pending[id]?.let { it.onScreen = true; it.unnotify() } }
-    /** The on-screen question went away unanswered (Home, another app): leave a notification to come back to it. */
-    fun hidden(id: String) { pending[id]?.takeIf { !it.answer.isDone }?.let { it.onScreen = false; it.notify() } }
+    // Guards [showing], and every notification shown or taken away, so one can't slip in as the question opens.
+    private val lock = Any()
+    /** The question on screen now. */
+    private var showing: String? = null
+
+    private fun unanswered() = pending.entries.filter { !it.value.answer.isDone }
+
+    /** The question is on screen: no notifications, for it or any waiting behind it. */
+    fun shown(id: String) = synchronized(lock) {
+        showing = id
+        pending.values.forEach { it.unnotify() }
+    }
+
+    /** The question left the screen (answered, or Home or another app): any without an answer are notifications now. */
+    fun hidden(id: String) = synchronized(lock) {
+        if (showing != id) return@synchronized
+        showing = null
+        unanswered().forEach { if (it.value.late) it.value.notify() }
+    }
+
+    /** One that's still waiting for an answer, to ask next. */
+    fun next(): String? = unanswered().firstOrNull()?.key
 
     private val pending = ConcurrentHashMap<String, Pending>()
     private const val CHANNEL = "incoming"
@@ -601,19 +638,21 @@ object Confirm {
             note.addAction(Notification.Action.Builder(null, other, PendingIntent.getActivity(app, id.hashCode() + 7, pick, PendingIntent.FLAG_IMMUTABLE)).build())
         }
         note.addAction(Notification.Action.Builder(null, no, reply(NO)).build())
+        // Its own group, or newer Androids fold it in with the "Connected" one, and a tap opens DropRelay, not the question.
+        note.setGroup(CHANNEL)
         // Swiping it away is the same as Not now.
         note.setDeleteIntent(reply(NO)).setOnlyAlertOnce(true).setCategory(Notification.CATEGORY_REMINDER)
         val built = note.build()
-        // The question goes up on screen. The notification is only for when it can't (Android didn't let it open), or
-        // when it was left without an answer, so it can be found again.
         p.notify = { if (!p.answer.isDone) notifications.notify(id.hashCode(), built) }
         p.unnotify = { notifications.cancel(id.hashCode()) }
         runCatching { app.startActivity(open) }
-        if (runCatching { p.answer.get(2, TimeUnit.SECONDS) }.isFailure && !p.onScreen) p.notify()
+        if (runCatching { p.answer.get(2, TimeUnit.SECONDS) }.isFailure) synchronized(lock) {
+            p.late = true
+            if (showing == null) p.notify()
+        }
         val choice = runCatching { p.answer.get(seconds, TimeUnit.SECONDS) }.getOrDefault(NO)
         p.answer.complete(NO)
-        pending.remove(id)
-        notifications.cancel(id.hashCode())
+        synchronized(lock) { pending.remove(id); p.unnotify() }
         return choice to p.folder
     }
 }
@@ -628,58 +667,81 @@ class ConfirmActivity : Activity() {
     private var id: String? = null
     private var dialog: AlertDialog? = null
 
-    private var picking = false
+    /** The question a folder is being picked for, while the system's picker is up. */
+    private var picking: String? = null
+    private var visible = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (!open(intent, fresh = savedInstanceState == null)) finish()
+        picking = savedInstanceState?.getString("picking")
+        val id = savedInstanceState?.getString("id") ?: intent.getStringExtra("id")
+        val pick = savedInstanceState == null && intent.getBooleanExtra("pick", false)
+        if (id == null || !open(id, pick)) finish()
     }
 
-    // There's only ever one of this screen: a tap on the notification, or a second question, arrives here.
+    // Made again when it turns or moves to the other screen: the same question, or still waiting for the picker.
+    override fun onSaveInstanceState(out: Bundle) {
+        super.onSaveInstanceState(out)
+        out.putString("id", id)
+        out.putString("picking", picking)
+    }
+
+    // There's only ever one of this screen: a tap on a notification, or a second question, arrives here.
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        val next = intent.getStringExtra("id") ?: return
+        val p = Confirm.get(next) ?: return
+        // Already closing after the last answer: a new one of this screen takes it.
+        if (isFinishing) return startActivity(Intent(intent).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         setIntent(intent)
-        val previous = id
-        val next = intent.getStringExtra("id")
-        if (next == null || Confirm.get(next) == null) return
-        if (next == previous) {
-            // Already showing this question; "Choose folder" from the notification goes straight to the picker.
-            val p = Confirm.get(next) ?: return
-            if (intent.getBooleanExtra("pick", false) && p.other != null && !picking) { runCatching { dialog?.dismiss() }; pick(p) }
-            return
-        }
-        // A newer question takes the screen; the one before stays in the notifications.
-        runCatching { dialog?.dismiss() }
-        dialog = null
-        open(intent, fresh = true)
-        previous?.let(Confirm::hidden)
+        // The one before, if it's still unanswered, is asked again after this one.
+        val pick = intent.getBooleanExtra("pick", false)
+        if (next != id) open(next, pick)
+        // Already showing this question; "Choose folder" from the notification goes straight to the picker.
+        else if (pick && p.other != null && picking == null) { runCatching { dialog?.dismiss() }; pick(p) }
     }
 
-    private fun open(intent: Intent, fresh: Boolean): Boolean {
-        val id = intent.getStringExtra("id") ?: return false
+    private fun open(id: String, pick: Boolean): Boolean {
         val p = Confirm.get(id) ?: return false
+        runCatching { dialog?.dismiss() }
+        dialog = null
         this.id = id
+        Confirm.shown(id)
+        if (pick && p.other != null) pick(p) else if (picking != id) show(p)
         p.answer.whenComplete { _, _ ->
             runOnUiThread {
-                if (this.id != id) return@runOnUiThread
+                if (this.id != id || isFinishing) return@runOnUiThread
+                // Another question waiting is asked next, here. Off screen, it has its notification.
+                val next = if (visible) Confirm.next() else null
+                if (next != null && open(next, pick = false)) return@runOnUiThread
                 runCatching { dialog?.dismiss() }
                 finish()
             }
         }
-        if (fresh) { if (intent.getBooleanExtra("pick", false) && p.other != null) pick(p) else show(p) }
-        Confirm.shown(id)
         return true
+    }
+
+    override fun onStart() {
+        super.onStart()
+        visible = true
     }
 
     override fun onResume() {
         super.onResume()
-        id?.let(Confirm::shown)
+        if (!isFinishing) id?.let(Confirm::shown)
     }
 
     override fun onStop() {
         super.onStop()
+        visible = false
         // The folder picker covers this screen, and that's still answering.
-        if (!picking && !isChangingConfigurations) id?.let(Confirm::hidden)
+        if (picking == null && !isChangingConfigurations) id?.let(Confirm::hidden)
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        runCatching { dialog?.dismiss() }
+        if (!isChangingConfigurations) id?.let(Confirm::hidden)
     }
 
     private fun show(p: Confirm.Pending) {
@@ -709,21 +771,23 @@ class ConfirmActivity : Activity() {
 
     /** The system's folder picker. Cancelled: back to the question. */
     private fun pick(p: Confirm.Pending) {
-        picking = true
-        runCatching { startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), PICK) }.onFailure { picking = false; show(p) }
+        picking = id
+        runCatching { startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), PICK) }.onFailure { picking = null; show(p) }
     }
 
     @Deprecated("Activity result")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        picking = false
-        val id = id ?: return finish()
-        val p = Confirm.get(id) ?: return finish()
+        // The question it was for, which may have another in front of it by now.
+        val asked = picking
+        picking = null
+        val p = asked?.let(Confirm::get)
         val folder = data?.data
-        if (requestCode == PICK && resultCode == RESULT_OK && folder != null) {
+        if (p != null && requestCode == PICK && resultCode == RESULT_OK && folder != null) {
             p.folder = folder
-            Confirm.answer(id, Confirm.OTHER)
-        } else show(p)
+            Confirm.answer(asked, Confirm.OTHER)
+        } else if (p != null && asked == id) show(p)
+        else if (id?.let(Confirm::get) == null) finish()
     }
 
     private companion object { const val PICK = 1 }

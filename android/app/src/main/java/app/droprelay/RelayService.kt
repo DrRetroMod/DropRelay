@@ -58,6 +58,8 @@ class RelayService : Service() {
     // away from recent apps (which On hides it from, so that can't happen).
     override fun onTaskRemoved(rootIntent: Intent?) {
         super.onTaskRemoved(rootIntent)
+        // The second screen closing isn't DropRelay being swiped away.
+        if (rootIntent?.component?.className == SecondActivity::class.java.name) return
         if (Relay.state.value.keepInBackground) restartSoon(applicationContext) else stopSelf()
     }
 

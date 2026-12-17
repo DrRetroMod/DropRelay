@@ -48,6 +48,15 @@
             android:launchMode="singleTask"
             android:resizeableActivity="true" />
 
+        <!-- The other screen of a device with two, like the AYN Thor. MainActivity opens it there, in a task of its own. -->
+        <activity
+            android:name=".SecondActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|keyboard|keyboardHidden|navigation|uiMode|fontScale|locale|layoutDirection"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:resizeableActivity="true"
+            android:taskAffinity="app.droprelay.second" />
+
         <!-- One launcher entry for each theme, each with that theme's icon. Only the chosen theme's is turned on. -->
         <activity-alias
             android:name=".Launcher_relay"

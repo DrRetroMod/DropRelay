@@ -20,7 +20,7 @@ enum class Palette(
     /** Android devices, and the back clip. */
     val droid: Color,
 ) {
-    RELAY("relay", "Relay", Color(0xFF12171A), Color(0xFF1C2327), Color(0xFF2A3338), Color(0xFFF1F3EE), Color(0xFFA3AFB3), Color(0xFF5CC8E8), Color(0xFF9AD06B)),
+    RELAY("relay", "Relay", Color(0xFF1B1A1F), Color(0xFF26252B), Color(0xFF37363E), Color(0xFFFFFFFF), Color(0xFFAAA6B4), Color(0xFFFF8A1F), Color(0xFFFFFFFF)),
     SUNSET("sunset", "Sunset", Color(0xFF1A1315), Color(0xFF261C1F), Color(0xFF36282C), Color(0xFFF7EFEA), Color(0xFFB9A8A3), Color(0xFFFF8A65), Color(0xFFFFD166)),
     GRAPE("grape", "Grape", Color(0xFF15121C), Color(0xFF1F1A29), Color(0xFF2E2740), Color(0xFFF2EFF7), Color(0xFFADA6BD), Color(0xFFB39DFF), Color(0xFFFF8AC8)),
     MINT("mint", "Mint", Color(0xFF0F1917), Color(0xFF182522), Color(0xFF243532), Color(0xFFEEF5F2), Color(0xFFA0B5AF), Color(0xFF4FD1C5), Color(0xFFC6F36B)),
