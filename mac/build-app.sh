@@ -18,6 +18,8 @@ APP=build/DropRelay.app
 rm -rf "$APP" build/AppIcon.iconset
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 lipo -create "$ARM_BIN" "$X86_BIN" -output "$APP/Contents/MacOS/DropRelay"
+# Swift leaves debug records in the program that name the folder it was built in. It runs the same without them.
+strip -S "$APP/Contents/MacOS/DropRelay"
 cp Resources/Info.plist "$APP/Contents/"
 
 # The small helper that puts files on the clipboard (Tools/dropclip.swift), one build for each kind of Mac.
@@ -28,6 +30,12 @@ lipo -create build/clip/dropclip-arm64 build/clip/dropclip-x86 -output "$APP/Con
 
 swift Tools/make-icon.swift build/AppIcon.iconset
 iconutil -c icns build/AppIcon.iconset -o "$APP/Contents/Resources/AppIcon.icns"
+
+# Nothing that gets published may name this Mac's home folder.
+if LC_ALL=C grep -rqaF "$HOME" "$APP"; then
+  echo "The app still contains $HOME, so it wasn't packaged." >&2
+  exit 1
+fi
 
 # Signing. With a Developer ID certificate, set DROPRELAY_SIGN_ID to its name ("Developer ID Application: …") and
 # DROPRELAY_NOTARY_PROFILE to a profile saved with `xcrun notarytool store-credentials`: the app is then signed,
